@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.0";
+        public const string AppVersion = "2.5.1";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -524,6 +524,20 @@ namespace MenyooInstantLauncher
             Controls.Add(_lblTitle);
             Controls.Add(_bar);
             Controls.Add(_lblDetail);
+
+            try
+            {
+                float dpiScale = 1.0f;
+                using (var g = CreateGraphics())
+                {
+                    if (g.DpiX > 96f) dpiScale = Math.Min(2.5f, g.DpiX / 96f);
+                }
+                if (dpiScale > 1.05f)
+                {
+                    Scale(new SizeF(dpiScale, dpiScale));
+                }
+            }
+            catch { }
 
             Shown += (s, e) => ThreadPool.QueueUserWorkItem(_ => RunExtraction());
         }

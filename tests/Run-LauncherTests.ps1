@@ -12,15 +12,20 @@ function Add-Result([string]$Name, [string]$Status, [string]$Detail) {
     Write-Host ("[{0}] {1} :: {2}" -f $Status, $Name, $Detail) -ForegroundColor $color
 }
 
-Write-Host "=== 1. CLI HEADLESS CONTRACTS ===" -ForegroundColor Cyan
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$srcCs = Get-Content (Join-Path $repoRoot "src\Menyoo_Instant_Launcher.cs") -Raw
+$expectedVer = if ($srcCs -match 'AppVersion\s*=\s*"([^"]+)"') { $Matches[1] } else { "2.5.1" }
+$verRegex = [regex]::Escape($expectedVer)
+
+Write-Host "=== 1. CLI HEADLESS CONTRACTS (Expected v$expectedVer) ===" -ForegroundColor Cyan
 $probeOut = (& $ExePath --probe | Out-String).Trim()
-Add-Result "CLI.--probe" $(if ($probeOut -match "Version=2\.5\.0" -and $probeOut -match "GPU=" -and $probeOut -match "HAGS=") { "PASS" } else { "FAIL" }) ($probeOut -replace "`r`n", " | ")
+Add-Result "CLI.--probe" $(if ($probeOut -match "Version=$verRegex" -and $probeOut -match "GPU=" -and $probeOut -match "HAGS=") { "PASS" } else { "FAIL" }) ($probeOut -replace "`r`n", " | ")
 
 $updOut = (& $ExePath --check-update | Out-String).Trim()
-Add-Result "CLI.--check-update" $(if ($updOut -match "Current=2\.5\.0" -and $updOut -match "Status=OK") { "PASS" } else { "FAIL" }) ($updOut -replace "`r`n", " | ")
+Add-Result "CLI.--check-update" $(if ($updOut -match "Current=$verRegex" -and $updOut -match "Status=OK") { "PASS" } else { "FAIL" }) ($updOut -replace "`r`n", " | ")
 
 $bunOut = (& $ExePath --bundle-info | Out-String).Trim()
-Add-Result "CLI.--bundle-info" $(if ($bunOut -match "Version=2\.5\.0" -and $bunOut -match "StandaloneBundle=True") { "PASS" } else { "FAIL" }) ($bunOut -replace "`r`n", " | ")
+Add-Result "CLI.--bundle-info" $(if ($bunOut -match "Version=$verRegex" -and $bunOut -match "StandaloneBundle=True") { "PASS" } else { "FAIL" }) ($bunOut -replace "`r`n", " | ")
 
 Write-Host "`n=== 2. ISOLATED C# BRIDGE, SECURITY, SETTINGS.INI, SAVES & CACHE SELF-TESTS ===" -ForegroundColor Cyan
 $tmpSelf = Join-Path $env:TEMP ("mil_selftest_" + [Guid]::NewGuid().ToString("N").Substring(0, 8))

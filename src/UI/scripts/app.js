@@ -113,7 +113,7 @@
 
   /* Global Chrome Sync (Topbar + Bottom Persistent Action Bar) */
   function renderChrome() {
-    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.0';
+    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.1';
     $('topVersion').textContent = ver;
 
     var activeProf = getActiveProfileName();
@@ -1372,7 +1372,7 @@
      ========================================================================= */
   function renderUpdates() {
     var root = $('page-updates');
-    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.0';
+    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.1';
     var u = st.updateInfo;
 
     var statusHtml = 'Aguardando verificação no GitHub...';

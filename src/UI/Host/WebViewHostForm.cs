@@ -93,13 +93,34 @@ namespace MenyooInstantLauncher
         private void RestoreWindowBounds()
         {
             var prefs = _svc.GetUiPrefs();
-            Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 720);
-            int w = LauncherService.GetInt(prefs, "windowWidth", 1180);
-            int h = LauncherService.GetInt(prefs, "windowHeight", 760);
-            if (w < 720) w = 1180;
-            if (h < 520) h = 760;
-            if (wa.Width > 0 && w > wa.Width) w = Math.Max(720, wa.Width - 24);
-            if (wa.Height > 0 && h > wa.Height) h = Math.Max(520, wa.Height - 24);
+            float dpiScale = 1.0f;
+            try
+            {
+                using (var g = CreateGraphics())
+                {
+                    if (g.DpiX > 96f) dpiScale = Math.Min(2.5f, g.DpiX / 96f);
+                }
+            }
+            catch { }
+
+            Screen targetScr = null;
+            try { targetScr = Screen.FromPoint(Cursor.Position); } catch { }
+            if (targetScr == null) targetScr = Screen.PrimaryScreen;
+            Rectangle wa = targetScr != null ? targetScr.WorkingArea : new Rectangle(0, 0, 1280, 720);
+
+            int minW = Math.Min((int)(720 * dpiScale), Math.Max(600, wa.Width - 40));
+            int minH = Math.Min((int)(520 * dpiScale), Math.Max(440, wa.Height - 40));
+            MinimumSize = new Size(minW, minH);
+
+            int defW = Math.Min((int)(1220 * dpiScale), Math.Max(minW, wa.Width - 48));
+            int defH = Math.Min((int)(780 * dpiScale), Math.Max(minH, wa.Height - 48));
+
+            int w = LauncherService.GetInt(prefs, "windowWidth", defW);
+            int h = LauncherService.GetInt(prefs, "windowHeight", defH);
+            if (w < minW) w = defW;
+            if (h < minH) h = defH;
+            if (wa.Width > 0 && w > wa.Width) w = Math.Max(minW, wa.Width - 24);
+            if (wa.Height > 0 && h > wa.Height) h = Math.Max(minH, wa.Height - 24);
             Size = new Size(w, h);
 
             if (LauncherService.GetBool(prefs, "windowMaximized", false))
@@ -130,8 +151,8 @@ namespace MenyooInstantLauncher
                 var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
                 var patch = new Dictionary<string, object>
                 {
-                    { "windowWidth", Math.Max(900, bounds.Width) },
-                    { "windowHeight", Math.Max(620, bounds.Height) },
+                    { "windowWidth", Math.Max(MinimumSize.Width, bounds.Width) },
+                    { "windowHeight", Math.Max(MinimumSize.Height, bounds.Height) },
                     { "windowX", bounds.X },
                     { "windowY", bounds.Y },
                     { "windowMaximized", WindowState == FormWindowState.Maximized }
