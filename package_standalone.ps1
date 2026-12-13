@@ -50,10 +50,16 @@ try {
     }
 
     # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves or user INI)
-    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\")
+    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\")
     Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @()
     Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @()
     Add-ZipDir (Join-Path $SourceRoot "MediaRadio") "MediaRadio" @()
+
+    # Always embed fresh Vice Neon 2.0 UI assets directly from repo src\UI\
+    $uiRepoDir = Join-Path $repoRoot "src\UI"
+    Add-ZipFile (Join-Path $uiRepoDir "index.html") "bin/ui/index.html"
+    Add-ZipDir (Join-Path $uiRepoDir "styles") "bin/ui/styles" @()
+    Add-ZipDir (Join-Path $uiRepoDir "scripts") "bin/ui/scripts" @()
 
     # Helper to include minimal native DLL dependencies beside each isolated runtime EXE
     $sharedBin = Join-Path $SourceRoot "bin"

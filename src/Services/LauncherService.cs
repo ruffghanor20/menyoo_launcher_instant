@@ -1,0 +1,1830 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace MenyooInstantLauncher
+{
+    internal sealed class LauncherService
+    {
+        public const int RT_AUTO = 0;
+        public const int RT_NEXTENA = 1;
+        public const int RT_DARNER = 2;
+        public const int RT_LARPCITY = 3;
+        public const int RT_LARP_AMD = 4;
+        public const int RT_VODKA = 5;
+        public const int RT_CUSTOM = 6;
+
+        public const int MOD_MENYOO_ONLY = 0;
+        public const int MOD_KEROSENE_ONLY = 1;
+        public const int MOD_VISE_ONLY = 2;
+        public const int MOD_MENYOO_PLUS_VISE_SCRIPTS = 3;
+        public const int MOD_NONE = 4;
+
+        private static readonly string[] AllowedGraphicKeys =
+        {
+            "resolution", "borderless", "sync_interval", "frame_rate", "frame_generation", "frame_generator",
+            "upscaler", "upscaler_mode", "upscaler_sharpening", "antilag2", "reflex", "exposure", "taa",
+            "motion_blur", "texture_detail", "first_person", "graphics_quality_preset", "texture_quality",
+            "global_illumination_quality", "lighting_quality", "directional_shadow_quality",
+            "local_shadow_quality", "reflection_quality", "water_quality", "volumetrics_quality",
+            "particle_quality", "grass_lod", "async_compute_enabled"
+        };
+
+        private static readonly HashSet<string> PictureKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "resolution", "borderless", "sync_interval", "frame_rate", "frame_generation", "frame_generator",
+            "upscaler", "upscaler_mode", "upscaler_sharpening", "antilag2", "reflex", "exposure", "taa",
+            "motion_blur", "texture_detail", "first_person"
+        };
+
+        private readonly string _rootDir;
+        private readonly string _binDir;
+        private readonly string _nextenaExe;
+        private readonly string _darnerExe;
+        private readonly string _larpCityExe;
+        private readonly string _larpAmdExe;
+        private readonly string _vodkaExe;
+        private readonly string _menyooConfigPath;
+        private readonly string _gameDirFile;
+        private readonly string _launcherIniPath;
+        private readonly string _uiStatePath;
+        private readonly string _marketEmpireExe;
+        private readonly string _marketEmpireSensorSrc;
+        private readonly string _mediaRadioExe;
+        private readonly string _iconsInstallerExe;
+
+        private HardwareInfo _hw;
+        private Dictionary<string, object> _config;
+        private Dictionary<string, object> _uiState;
+        private readonly Dictionary<string, SaveEntry> _saveIndex = new Dictionary<string, SaveEntry>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<string> _logs = new List<string>();
+        private readonly object _logLock = new object();
+        private readonly object _playLock = new object();
+
+        private Process _gameProcess;
+        private StreamWriter _logWriter;
+        private bool _starting;
+        private GitHubReleaseInfo _latestRelease;
+        private string _latestShaSumsUrl = "";
+
+        public event Action<string> LogEmitted;
+        public event Action<int, string> GameExited;
+        public event Action<bool> UiSuspendChanged;
+        public event Action<int, string> UpdateProgress;
+
+        private sealed class SaveEntry
+        {
+            public string Id;
+            public string Label;
+            public string Origin;
+            public string Path;
+            public string TitleId;
+            public int FileCount;
+            public long SizeBytes;
+            public DateTime ModifiedUtc;
+            public bool IsCurrent;
+            public bool IsBackup;
+            public bool Deletable;
+        }
+
+        public LauncherService(string rootDir)
+        {
+            _rootDir = (rootDir ?? AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
+            _binDir = Path.Combine(_rootDir, "bin");
+            _nextenaExe = Path.Combine(_binDir, "nextena_victory.exe");
+            _darnerExe = Path.Combine(_binDir, "darner.exe");
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string downloads = Path.Combine(userProfile, "Downloads");
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+            _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" }, Path.Combine(_binDir, "runtimes", "larpcity", "larp.exe"));
+            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
+            _vodkaExe = DetectVodkaExe(downloads, desktop, Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"));
+
+            _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
+            _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
+            _launcherIniPath = Path.Combine(_rootDir, "launcher.ini");
+            _uiStatePath = Path.Combine(_rootDir, "launcher-ui.json");
+
+            _marketEmpireExe = Path.Combine(desktop, "MarketEmpire_Mod", "MarketEmpire.exe");
+            _marketEmpireSensorSrc = Path.Combine(desktop, "MarketEmpire_Mod", "sensor", "MarketEmpireSensor.dll");
+            _mediaRadioExe = Path.Combine(_rootDir, "MediaRadio", "MediaRadio_Companion.exe");
+            _iconsInstallerExe = Path.Combine(_rootDir, "tools", "GTA_VI_Button_Icons_Installer.exe");
+
+            _hw = HardwareInfo.Detect();
+            _config = BuildAutoConfig();
+            LoadLauncherIni();
+            _uiState = LoadUiState();
+
+            EmitLog("Menyoo Instant Launcher v" + Program.AppVersion + " (Vice Neon 2.0) | GPU: " + _hw.GpuName + " (" + _hw.VramGb.ToString("0.0") + " GB VRAM) | RAM: " + _hw.RamGb.ToString("0.0") + " GB | TDR: " + _hw.TdrDelay + "s");
+        }
+
+        public string RootDir { get { return _rootDir; } }
+        public HardwareInfo Hardware { get { return _hw; } }
+        public bool IsGameRunning { get { lock (_playLock) { return _gameProcess != null && !_gameProcess.HasExited; } } }
+
+        private static string DetectLarpExe(string downloadsDir, string[] folderCandidates, string bundledFallback)
+        {
+            foreach (string folder in folderCandidates)
+            {
+                string exe = Path.Combine(downloadsDir, folder, "bin", "larp.exe");
+                if (File.Exists(exe)) return exe;
+            }
+            if (!string.IsNullOrEmpty(bundledFallback) && File.Exists(bundledFallback)) return bundledFallback;
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
+        }
+
+        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledFallback)
+        {
+            string[] candidates =
+            {
+                Path.Combine(downloadsDir, "Vodka", "vodka.exe"),
+                Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"),
+                Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"),
+                Path.Combine(desktopDir, "Vodka", "vodka.exe"),
+                bundledFallback
+            };
+            foreach (string exe in candidates)
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+            }
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+        }
+
+        private void EmitLog(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            lock (_logLock)
+            {
+                _logs.Add(line);
+                if (_logs.Count > 250) _logs.RemoveRange(0, 70);
+            }
+            var h = LogEmitted;
+            if (h != null) h(line);
+        }
+
+        public Dictionary<string, object> GetBootstrapPayload()
+        {
+            var gfx = LoadGraphics();
+            var uiPrefs = GetDict(_uiState, "uiPrefs");
+            var profiles = GetList(_uiState, "profiles");
+            var activeProfId = GetStr(_uiState, "activeProfileId", "");
+
+            List<string> logCopy;
+            lock (_logLock) { logCopy = new List<string>(_logs); }
+
+            return new Dictionary<string, object>
+            {
+                { "version", Program.AppVersion },
+                { "repo", Program.GitHubRepo },
+                { "hardware", GetHardwareDto() },
+                { "config", GetConfigDto() },
+                { "runtimes", GetRuntimeCards() },
+                { "modModes", GetModModeCards() },
+                { "suite", GetSuiteStatus() },
+                { "graphics", gfx["values"] },
+                { "graphicsPath", gfx["path"] },
+                { "graphicsExists", gfx["exists"] },
+                { "profiles", profiles },
+                { "activeProfileId", activeProfId },
+                { "uiPrefs", uiPrefs },
+                { "saves", ListSaves() },
+                { "caches", InspectCaches() },
+                { "logs", logCopy }
+            };
+        }
+
+        public Dictionary<string, object> GetHardwareDto()
+        {
+            bool hagsKnown = true;
+            try
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
+                {
+                    hagsKnown = key != null && key.GetValue("HwSchMode") != null;
+                }
+            }
+            catch { hagsKnown = false; }
+
+            return new Dictionary<string, object>
+            {
+                { "gpuName", _hw.GpuName },
+                { "vendorId", _hw.VendorId },
+                { "vendorTag", _hw.VendorTag },
+                { "gpuArch", _hw.GpuArch },
+                { "vramGb", _hw.VramGb },
+                { "ramGb", _hw.RamGb },
+                { "commitLimitGb", _hw.CommitLimitGb },
+                { "cpuThreads", _hw.CpuThreads },
+                { "isAmd", _hw.IsAmd },
+                { "isNvidia", _hw.IsNvidia },
+                { "isIntel", _hw.IsIntel },
+                { "isAmdRdna4", _hw.IsAmdRdna4 },
+                { "isHybridMultiGpu", _hw.IsHybridMultiGpu },
+                { "tdrDelay", _hw.TdrDelay },
+                { "hagsEnabled", _hw.HagsEnabled },
+                { "hagsKnown", hagsKnown },
+                { "nvidiaHeapMb", _hw.RecommendNvidiaHeapMb() },
+                { "recommendation", _hw.RecommendSummary() }
+            };
+        }
+
+        public Dictionary<string, object> BuildAutoConfig()
+        {
+            int rt = RT_AUTO;
+            if (_hw.IsAmd && File.Exists(_larpCityExe)) rt = RT_LARPCITY;
+            else if (_hw.IsAmd && File.Exists(_larpAmdExe)) rt = RT_LARP_AMD;
+
+            int pt = _hw.RecommendPreloadThreads();
+            string workers = pt >= 6 ? "6" : (pt >= 4 ? "4" : "2");
+
+            return new Dictionary<string, object>
+            {
+                { "titleExe", "" },
+                { "runtime", rt },
+                { "customRuntime", "" },
+                { "console", _hw.RecommendSeriesX() ? "series-x" : "series-s" },
+                { "display", "windowed" },
+                { "psoBudget", "8" },
+                { "workers", workers },
+                { "vrs", "0" },
+                { "skipIntro", true },
+                { "amdWave32", _hw.IsAmd && !_hw.IsAmdRdna4 },
+                { "rayTracing", _hw.IsNvidia && _hw.VramGb >= 12.0 },
+                { "modMenu", MOD_MENYOO_ONLY },
+                { "hotkey", "119" },
+                { "language", "pt-BR" }
+            };
+        }
+
+        public Dictionary<string, object> ApplyAutoConfig()
+        {
+            string prevTitle = GetStr(_config, "titleExe", "");
+            string prevCustom = GetStr(_config, "customRuntime", "");
+            _config = BuildAutoConfig();
+            _config["titleExe"] = prevTitle;
+            _config["customRuntime"] = prevCustom;
+            SaveLauncherIni();
+            EmitLog("[Auto-Config] Aplicado perfil otimizado: " + _hw.RecommendSummary());
+            return GetConfigDto();
+        }
+
+        public Dictionary<string, object> GetConfigDto()
+        {
+            var copy = new Dictionary<string, object>(_config);
+            string titleDir;
+            string resolved = ResolveTitleExe(GetStr(copy, "titleExe", ""), out titleDir);
+            bool valid = !string.IsNullOrEmpty(resolved) && File.Exists(resolved);
+            copy["gameValid"] = valid;
+            copy["gameExeName"] = valid ? Path.GetFileName(resolved) : "";
+            copy["gameDir"] = valid ? titleDir : "";
+            return copy;
+        }
+
+        public Dictionary<string, object> UpdateConfig(Dictionary<string, object> incoming)
+        {
+            if (incoming == null) throw new ArgumentException("Configuração ausente.");
+
+            int rt = ClampInt(GetInt(incoming, "runtime", GetInt(_config, "runtime", RT_AUTO)), 0, 6);
+            string console = GetStr(incoming, "console", "series-s") == "series-x" ? "series-x" : "series-s";
+            string display = GetStr(incoming, "display", "windowed") == "borderless" ? "borderless" : "windowed";
+            string pso = GetStr(incoming, "psoBudget", "8");
+            if (pso != "8" && pso != "16" && pso != "0") pso = "8";
+            string workers = GetStr(incoming, "workers", "2");
+            if (workers != "2" && workers != "4" && workers != "6") workers = "2";
+            string vrs = GetStr(incoming, "vrs", "0");
+            if (vrs != "0" && vrs != "1" && vrs != "2") vrs = "0";
+            int modMenu = ClampInt(GetInt(incoming, "modMenu", MOD_MENYOO_ONLY), 0, 4);
+            string hk = GetStr(incoming, "hotkey", "119");
+            if (hk != "119" && hk != "118" && hk != "115" && hk != "120" && hk != "45") hk = "119";
+            string lang = GetStr(incoming, "language", "pt-BR");
+            if (lang != "pt-BR" && lang != "en-US" && lang != "es-ES" && lang != "fr-FR" && lang != "it-IT" && lang != "tr-TR" && lang != "zh-CN") lang = "pt-BR";
+
+            _config["titleExe"] = GetStr(incoming, "titleExe", GetStr(_config, "titleExe", "")).Trim().Trim('"');
+            _config["runtime"] = rt;
+            _config["customRuntime"] = GetStr(incoming, "customRuntime", GetStr(_config, "customRuntime", "")).Trim().Trim('"');
+            _config["console"] = console;
+            _config["display"] = display;
+            _config["psoBudget"] = pso;
+            _config["workers"] = workers;
+            _config["vrs"] = vrs;
+            _config["skipIntro"] = GetBool(incoming, "skipIntro", true);
+            _config["amdWave32"] = GetBool(incoming, "amdWave32", false);
+            _config["rayTracing"] = GetBool(incoming, "rayTracing", false);
+            _config["modMenu"] = modMenu;
+            _config["hotkey"] = hk;
+            _config["language"] = lang;
+
+            SaveLauncherIni();
+            return GetConfigDto();
+        }
+
+        private void LoadLauncherIni()
+        {
+            if (File.Exists(_gameDirFile))
+            {
+                try
+                {
+                    string saved = File.ReadAllText(_gameDirFile).Trim().Trim('"');
+                    if (!string.IsNullOrEmpty(saved)) _config["titleExe"] = saved;
+                }
+                catch { }
+            }
+            if (!File.Exists(_launcherIniPath)) return;
+            try
+            {
+                foreach (string rawLine in File.ReadAllLines(_launcherIniPath))
+                {
+                    int eq = rawLine.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = rawLine.Substring(0, eq).Trim().ToLowerInvariant();
+                    string v = rawLine.Substring(eq + 1).Trim();
+                    int num;
+                    if (k == "runtime" && int.TryParse(v, out num)) _config["runtime"] = ClampInt(num, 0, 6);
+                    else if (k == "title_exe" && !string.IsNullOrEmpty(v)) _config["titleExe"] = v;
+                    else if (k == "custom_runtime") _config["customRuntime"] = v;
+                    else if (k == "console") _config["console"] = (v == "series-x") ? "series-x" : "series-s";
+                    else if (k == "display") _config["display"] = (v == "borderless") ? "borderless" : "windowed";
+                    else if (k == "pso_budget") _config["psoBudget"] = (v == "16" || v == "0") ? v : "8";
+                    else if (k == "workers") _config["workers"] = (v == "4" || v == "6") ? v : "2";
+                    else if (k == "vrs") _config["vrs"] = (v == "1" || v == "2") ? v : "0";
+                    else if (k == "skip_intro") _config["skipIntro"] = (v != "0");
+                    else if (k == "amd_wave32") _config["amdWave32"] = (v == "1");
+                    else if (k == "ray_tracing") _config["rayTracing"] = (v == "1");
+                    else if (k == "mod_menu" && int.TryParse(v, out num)) _config["modMenu"] = ClampInt(num, 0, 4);
+                    else if (k == "hotkey") _config["hotkey"] = v;
+                    else if (k == "language") _config["language"] = v;
+                }
+            }
+            catch { }
+        }
+
+        public void SaveLauncherIni()
+        {
+            string dir;
+            string resolvedExe = ResolveTitleExe(GetStr(_config, "titleExe", ""), out dir);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                try { File.WriteAllText(_gameDirFile, dir + Environment.NewLine, Encoding.UTF8); } catch { }
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendLine("schema=2");
+            if (!string.IsNullOrEmpty(resolvedExe)) sb.AppendLine("title_exe=" + resolvedExe);
+            sb.AppendLine("runtime=" + GetInt(_config, "runtime", RT_AUTO));
+            sb.AppendLine("custom_runtime=" + GetStr(_config, "customRuntime", ""));
+            sb.AppendLine("console=" + GetStr(_config, "console", "series-s"));
+            sb.AppendLine("display=" + GetStr(_config, "display", "windowed"));
+            sb.AppendLine("pso_budget=" + GetStr(_config, "psoBudget", "8"));
+            sb.AppendLine("workers=" + GetStr(_config, "workers", "2"));
+            sb.AppendLine("vrs=" + GetStr(_config, "vrs", "0"));
+            sb.AppendLine("skip_intro=" + (GetBool(_config, "skipIntro", true) ? "1" : "0"));
+            sb.AppendLine("amd_wave32=" + (GetBool(_config, "amdWave32", false) ? "1" : "0"));
+            sb.AppendLine("ray_tracing=" + (GetBool(_config, "rayTracing", false) ? "1" : "0"));
+            sb.AppendLine("mod_menu=" + GetInt(_config, "modMenu", MOD_MENYOO_ONLY));
+            sb.AppendLine("hotkey=" + GetStr(_config, "hotkey", "119"));
+            sb.AppendLine("language=" + GetStr(_config, "language", "pt-BR"));
+            AtomicWriteText(_launcherIniPath, sb.ToString());
+
+            ApplyMenyooConfigFile(_menyooConfigPath);
+        }
+
+        private void ApplyMenyooConfigFile(string cfgPath)
+        {
+            if (!File.Exists(cfgPath)) return;
+            try
+            {
+                string hk = GetStr(_config, "hotkey", "119");
+                string lang = GetStr(_config, "language", "pt-BR");
+                string ini = File.ReadAllText(cfgPath, Encoding.UTF8);
+                ini = Regex.Replace(ini, @"(?m)^open_key\s*=.*$", "open_key = " + hk);
+                if (Regex.IsMatch(ini, @"(?m)^language\s*="))
+                    ini = Regex.Replace(ini, @"(?m)^language\s*=.*$", "language = " + lang);
+                else
+                    ini = ini.TrimEnd() + Environment.NewLine + Environment.NewLine + "[ui]" + Environment.NewLine + "language = " + lang + Environment.NewLine;
+                AtomicWriteText(cfgPath, ini);
+            }
+            catch { }
+        }
+
+        public List<Dictionary<string, object>> GetRuntimeCards()
+        {
+            string customPath = GetStr(_config, "customRuntime", "");
+            string autoPath = _hw.IsNvidia && File.Exists(_darnerExe) ? _darnerExe : _nextenaExe;
+            var list = new List<Dictionary<string, object>>();
+
+            list.Add(MakeRtCard(RT_AUTO, "Automático (GPU)", "Auto", "Seleciona Darner em NVIDIA RTX e Nextena em AMD/Intel.", "Dinâmico", "AMD / NVIDIA / Intel", autoPath, _hw.IsIntel || (!_hw.IsAmd && !_hw.IsNvidia)));
+            list.Add(MakeRtCard(RT_NEXTENA, "Nextena v1.2.0", "Nextena v1.2.0", "Zero-Preload, Fast LIFO Texture Streaming, No-Wait e VRS Hardware.", "v1.2.0", "AMD / NVIDIA", _nextenaExe, false));
+            list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense e Heap NV.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
+            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 3.1/FG e suporte completo a mods.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
+            list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.2", "larp-amd 4.7.2", "Build dedicada AMD Radeon com HDR10, Anti-Lag 2 e Compiler Guard.", "v4.7.2", "AMD Radeon", _larpAmdExe, false));
+            list.Add(MakeRtCard(RT_VODKA, "VODKA v0.7.0", "VODKA v0.7.0", "NVIDIA DLSS/FG, suporte experimental Radeon (cache_vodka), F9/F10 e FOV 1ª pessoa.", "v0.7.0", "NVIDIA / AMD Exp.", _vodkaExe, false));
+            list.Add(MakeRtCard(RT_CUSTOM, "Personalizado (.exe)", "Personalizado", "Qualquer executável compatível externo escolhido manualmente.", "Externo", "Qualquer GPU", customPath, false));
+
+            return list;
+        }
+
+        private Dictionary<string, object> MakeRtCard(int idx, string name, string shortName, string desc, string version, string compat, string path, bool rec)
+        {
+            bool exists = !string.IsNullOrEmpty(path) && File.Exists(path);
+            string origin = "Não encontrado";
+            if (exists)
+            {
+                origin = path.StartsWith(_binDir, StringComparison.OrdinalIgnoreCase) ? "Pacote embutido" : "Pasta do usuário";
+            }
+            return new Dictionary<string, object>
+            {
+                { "index", idx },
+                { "name", name },
+                { "shortName", shortName },
+                { "description", desc },
+                { "version", version },
+                { "compatibility", compat },
+                { "installed", exists },
+                { "recommended", rec },
+                { "resolvedPath", path ?? "" },
+                { "origin", origin }
+            };
+        }
+
+        public List<Dictionary<string, object>> GetModModeCards()
+        {
+            return new List<Dictionary<string, object>>
+            {
+                new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.1 (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
+                new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
+                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.5.0 Menu" }, { "shortName", "VISE v0.5.0" }, { "description", "Menu VISE + Natives + Luau + VFS + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
+                new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
+                new Dictionary<string, object> { { "index", MOD_NONE }, { "name", "Nenhum Mod Menu" }, { "shortName", "Jogo Limpo" }, { "description", "Todos os mod menus desativados (mantém apenas jogo e MediaRadio)." }, { "shortcut", "Mod Menu OFF" } }
+            };
+        }
+
+        public Dictionary<string, object> GetSuiteStatus()
+        {
+            return new Dictionary<string, object>
+            {
+                { "hasMarketEmpirePlugin", File.Exists(Path.Combine(_binDir, "menyooStuff", "plugins", "MarketEmpireSensor.dll")) || File.Exists(_marketEmpireSensorSrc) },
+                { "hasMarketEmpireApp", File.Exists(_marketEmpireExe) },
+                { "hasMediaRadioDll", File.Exists(Path.Combine(_rootDir, "mods", "MediaRadioSensor.dll")) },
+                { "hasMediaRadioApp", File.Exists(_mediaRadioExe) },
+                { "hasIcons", File.Exists(_iconsInstallerExe) },
+                { "hasVise", File.Exists(Path.Combine(_binDir, "vise", "vise_core.dll")) },
+                { "hasHdr", File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64")) }
+            };
+        }
+
+        /* =====================================================================
+           GRAPHICS (settings.ini — 28 keys, preserves comments & unknown keys)
+           ===================================================================== */
+        public string ResolveSettingsIniPath()
+        {
+            string tid = DetectLocalTitleId();
+            if (string.IsNullOrEmpty(tid)) tid = "7952987A";
+            return Path.Combine(_rootDir, "data", tid, "settings.ini");
+        }
+
+        public Dictionary<string, object> LoadGraphics()
+        {
+            string path = ResolveSettingsIniPath();
+            var raw = SettingsIniStore.Load(path);
+            var clean = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in AllowedGraphicKeys)
+            {
+                string val;
+                clean[key] = raw.TryGetValue(key, out val) ? val : "default";
+            }
+            return new Dictionary<string, object>
+            {
+                { "path", path },
+                { "exists", File.Exists(path) },
+                { "values", clean }
+            };
+        }
+
+        public Dictionary<string, object> SaveGraphics(Dictionary<string, object> incoming)
+        {
+            if (incoming == null) throw new ArgumentException("Valores gráficos ausentes.");
+            string path = ResolveSettingsIniPath();
+            var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var secMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string key in AllowedGraphicKeys)
+            {
+                if (incoming.ContainsKey(key) && incoming[key] != null)
+                {
+                    string v = Convert.ToString(incoming[key]).Trim();
+                    if (v.IndexOf('\r') >= 0 || v.IndexOf('\n') >= 0 || v.Length > 40)
+                        throw new ArgumentException("Valor inválido para chave gráfica: " + key);
+                    updates[key] = string.IsNullOrEmpty(v) ? "default" : v;
+                    secMap[key] = PictureKeys.Contains(key) ? "[picture]" : "[untested]";
+                }
+            }
+            SettingsIniStore.SaveMerging(path, updates, secMap);
+            EmitLog("[Gráficos] settings.ini atualizado preservando comentários: " + path);
+            return LoadGraphics();
+        }
+
+        public void OpenSettingsIni()
+        {
+            string path = ResolveSettingsIniPath();
+            if (!File.Exists(path)) SaveGraphics(new Dictionary<string, object> { { "frame_rate", "default" } });
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+
+        /* =====================================================================
+           UI PREFERENCES & NAMED PROFILES (launcher-ui.json — Atomic + Schema v1)
+           ===================================================================== */
+        private Dictionary<string, object> DefaultUiState()
+        {
+            return new Dictionary<string, object>
+            {
+                { "schema", 1 },
+                { "activeProfileId", "" },
+                { "uiPrefs", new Dictionary<string, object>
+                    {
+                        { "theme", "vice-neon" },
+                        { "accentColor", "#FF368F" },
+                        { "effectIntensity", "medium" },
+                        { "animations", true },
+                        { "density", "comfortable" },
+                        { "sidebarCollapsed", false },
+                        { "lowPowerMode", false },
+                        { "showBanner", true },
+                        { "windowWidth", 1180 },
+                        { "windowHeight", 760 },
+                        { "windowMaximized", false }
+                    }
+                },
+                { "profiles", new List<object>() }
+            };
+        }
+
+        private Dictionary<string, object> LoadUiState()
+        {
+            var def = DefaultUiState();
+            if (!File.Exists(_uiStatePath)) return def;
+            try
+            {
+                var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+                var parsed = ser.Deserialize<Dictionary<string, object>>(File.ReadAllText(_uiStatePath, Encoding.UTF8));
+                if (parsed == null) return def;
+                int schema = GetInt(parsed, "schema", 0);
+                if (schema != 1)
+                {
+                    try { File.Copy(_uiStatePath, _uiStatePath + ".schema" + schema + ".bak", true); } catch { }
+                    parsed["schema"] = 1;
+                }
+                if (!parsed.ContainsKey("uiPrefs") || !(parsed["uiPrefs"] is Dictionary<string, object>))
+                    parsed["uiPrefs"] = def["uiPrefs"];
+                if (!parsed.ContainsKey("profiles"))
+                    parsed["profiles"] = new List<object>();
+                return parsed;
+            }
+            catch
+            {
+                return def;
+            }
+        }
+
+        public void SaveUiState()
+        {
+            _uiState["schema"] = 1;
+            var ser = new JavaScriptSerializer { MaxJsonLength = 4 * 1024 * 1024 };
+            string json = ser.Serialize(_uiState);
+            AtomicWriteText(_uiStatePath, json);
+        }
+
+        public Dictionary<string, object> GetUiPrefs()
+        {
+            return GetDict(_uiState, "uiPrefs");
+        }
+
+        public Dictionary<string, object> SaveUiPrefs(Dictionary<string, object> incoming)
+        {
+            var cur = GetDict(_uiState, "uiPrefs");
+            if (incoming != null)
+            {
+                string[] strKeys = { "theme", "accentColor", "effectIntensity", "density" };
+                foreach (string k in strKeys)
+                    if (incoming.ContainsKey(k) && incoming[k] != null) cur[k] = Convert.ToString(incoming[k]);
+                string[] boolKeys = { "animations", "sidebarCollapsed", "lowPowerMode", "showBanner", "windowMaximized" };
+                foreach (string k in boolKeys)
+                    if (incoming.ContainsKey(k)) cur[k] = GetBool(incoming, k, false);
+                string[] intKeys = { "windowWidth", "windowHeight", "windowX", "windowY" };
+                foreach (string k in intKeys)
+                    if (incoming.ContainsKey(k)) cur[k] = GetInt(incoming, k, 0);
+            }
+            _uiState["uiPrefs"] = cur;
+            SaveUiState();
+            return cur;
+        }
+
+        public Dictionary<string, object> SaveProfile(string name, Dictionary<string, object> cfg, Dictionary<string, object> gfx)
+        {
+            string clean = (name ?? "").Trim();
+            if (clean.Length < 1 || clean.Length > 40) throw new ArgumentException("Nome do perfil deve ter entre 1 e 40 caracteres.");
+
+            var profiles = GetList(_uiState, "profiles");
+            foreach (object o in profiles)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d != null && string.Equals(GetStr(d, "name", ""), clean, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Já existe um perfil com o nome \"" + clean + "\".");
+            }
+
+            string id = "perfil-" + DateTime.UtcNow.Ticks;
+            var entry = new Dictionary<string, object>
+            {
+                { "id", id },
+                { "name", clean },
+                { "createdAt", DateTime.Now.ToString("o") },
+                { "config", cfg ?? new Dictionary<string, object>(_config) },
+                { "graphics", gfx ?? LoadGraphics()["values"] }
+            };
+            profiles.Add(entry);
+            _uiState["profiles"] = profiles;
+            _uiState["activeProfileId"] = id;
+            SaveUiState();
+            EmitLog("[Perfil] Salvo perfil nomeado: " + clean);
+            return new Dictionary<string, object> { { "profiles", profiles }, { "activeProfileId", id } };
+        }
+
+        public Dictionary<string, object> ApplyProfile(string id)
+        {
+            var profiles = GetList(_uiState, "profiles");
+            Dictionary<string, object> target = null;
+            foreach (object o in profiles)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d != null && GetStr(d, "id", "") == id) { target = d; break; }
+            }
+            if (target == null) throw new ArgumentException("Perfil não encontrado.");
+
+            var pCfg = GetDict(target, "config");
+            if (pCfg.Count > 0)
+            {
+                // Preserve current game titleExe if profile had none
+                if (string.IsNullOrEmpty(GetStr(pCfg, "titleExe", "")))
+                    pCfg["titleExe"] = GetStr(_config, "titleExe", "");
+                UpdateConfig(pCfg);
+            }
+            Dictionary<string, object> pGfx = GetDict(target, "graphics");
+            if (pGfx.Count > 0) SaveGraphics(pGfx);
+
+            _uiState["activeProfileId"] = id;
+            SaveUiState();
+            string name = GetStr(target, "name", "Perfil");
+            EmitLog("[Perfil] Aplicado perfil: " + name);
+            return new Dictionary<string, object>
+            {
+                { "config", GetConfigDto() },
+                { "graphics", LoadGraphics()["values"] },
+                { "summary", "Perfil \"" + name + "\" aplicado com sucesso." }
+            };
+        }
+
+        public Dictionary<string, object> RenameProfile(string id, string newName)
+        {
+            string clean = (newName ?? "").Trim();
+            if (clean.Length < 1 || clean.Length > 40) throw new ArgumentException("Nome inválido.");
+            var profiles = GetList(_uiState, "profiles");
+            Dictionary<string, object> target = null;
+            foreach (object o in profiles)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d == null) continue;
+                if (GetStr(d, "id", "") == id) target = d;
+                else if (string.Equals(GetStr(d, "name", ""), clean, StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Já existe outro perfil com esse nome.");
+            }
+            if (target == null) throw new ArgumentException("Perfil não encontrado.");
+            target["name"] = clean;
+            SaveUiState();
+            return new Dictionary<string, object> { { "profiles", profiles } };
+        }
+
+        public Dictionary<string, object> DeleteProfile(string id)
+        {
+            var profiles = GetList(_uiState, "profiles");
+            var next = new List<object>();
+            bool removed = false;
+            foreach (object o in profiles)
+            {
+                var d = o as Dictionary<string, object>;
+                if (d != null && GetStr(d, "id", "") == id) { removed = true; continue; }
+                next.Add(o);
+            }
+            if (!removed) throw new ArgumentException("Perfil não encontrado.");
+            _uiState["profiles"] = next;
+            if (GetStr(_uiState, "activeProfileId", "") == id) _uiState["activeProfileId"] = "";
+            SaveUiState();
+            return new Dictionary<string, object> { { "profiles", next } };
+        }
+
+        /* =====================================================================
+           VISUAL SAVE MANAGER (Automatic Pre-Backup + Canonical Path Guards)
+           ===================================================================== */
+        public List<Dictionary<string, object>> ListSaves()
+        {
+            _saveIndex.Clear();
+            var entries = new List<SaveEntry>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string localTid = DetectLocalTitleId();
+            if (string.IsNullOrEmpty(localTid)) localTid = "7952987A";
+            string localTidRoot = Path.Combine(_rootDir, "data", localTid);
+
+            Action<string, string, string, bool, bool, bool> addIfValid = (path, label, origin, isCur, isBkp, del) =>
+            {
+                if (string.IsNullOrEmpty(path) || !Directory.Exists(path)) return;
+                string norm = Path.GetFullPath(path).TrimEnd('\\');
+                if (seen.Contains(norm)) return;
+                try
+                {
+                    string[] files = Directory.GetFiles(norm, "*", SearchOption.AllDirectories);
+                    if (files.Length == 0) return;
+                    long totalBytes = 0;
+                    DateTime newest = DateTime.MinValue;
+                    foreach (string f in files)
+                    {
+                        var fi = new FileInfo(f);
+                        totalBytes += fi.Length;
+                        if (fi.LastWriteTimeUtc > newest) newest = fi.LastWriteTimeUtc;
+                    }
+                    seen.Add(norm);
+                    entries.Add(new SaveEntry
+                    {
+                        Label = label,
+                        Origin = origin,
+                        Path = norm,
+                        TitleId = ExtractTitleIdFromPath(norm) ?? localTid,
+                        FileCount = files.Length,
+                        SizeBytes = totalBytes,
+                        ModifiedUtc = newest,
+                        IsCurrent = isCur,
+                        IsBackup = isBkp,
+                        Deletable = del
+                    });
+                }
+                catch { }
+            };
+
+            // 1) Current active save
+            addIfValid(Path.Combine(localTidRoot, "saves"), "Save Ativo do Launcher", "data\\" + localTid + "\\saves", true, false, false);
+
+            // 2) Local backups inside data\<TitleID>\saves_backup_*
+            if (Directory.Exists(localTidRoot))
+            {
+                try
+                {
+                    foreach (string d in Directory.GetDirectories(localTidRoot, "saves_backup_*"))
+                    {
+                        string bn = Path.GetFileName(d);
+                        addIfValid(d, "Backup (" + bn.Replace("saves_backup_", "") + ")", "data\\" + localTid + "\\" + bn, false, true, true);
+                    }
+                }
+                catch { }
+            }
+
+            // 3) External detected save dirs
+            Action<string, string> scanBase = (baseData, originTag) =>
+            {
+                if (string.IsNullOrEmpty(baseData) || !Directory.Exists(baseData)) return;
+                try
+                {
+                    foreach (string tidDir in Directory.GetDirectories(baseData))
+                    {
+                        if (!IsHexTitleId(Path.GetFileName(tidDir))) continue;
+                        string sp = Path.Combine(tidDir, "saves");
+                        addIfValid(sp, "Save Detectado (" + originTag + ")", originTag, false, false, false);
+                    }
+                }
+                catch { }
+            };
+
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(localApp))
+            {
+                scanBase(Path.Combine(localApp, "larp", "data"), "AppData\\larp");
+                scanBase(Path.Combine(localApp, "victory", "data"), "AppData\\victory");
+                scanBase(Path.Combine(localApp, "darner", "data"), "AppData\\darner");
+                scanBase(Path.Combine(localApp, "DexNom Runtime", "state"), "AppData\\DexNom");
+            }
+            string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            scanBase(Path.Combine(downloads, "Larp", "data"), "Downloads\\Larp");
+            scanBase(Path.Combine(downloads, "larp-amd-fix-4.7.2", "data"), "Downloads\\larp-amd-4.7.2");
+            scanBase(Path.Combine(downloads, "larp-amd-fix-4.6.1", "data"), "Downloads\\larp-amd-4.6.1");
+            scanBase(Path.Combine(downloads, "data"), "Downloads\\data");
+
+            entries.Sort((a, b) => b.ModifiedUtc.CompareTo(a.ModifiedUtc));
+            DateTime maxUtc = entries.Count > 0 ? entries[0].ModifiedUtc : DateTime.MinValue;
+
+            var result = new List<Dictionary<string, object>>();
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var e = entries[i];
+                e.Id = "save-" + i;
+                _saveIndex[e.Id] = e;
+                result.Add(new Dictionary<string, object>
+                {
+                    { "id", e.Id },
+                    { "label", e.Label },
+                    { "origin", e.Origin },
+                    { "path", e.Path },
+                    { "titleId", e.TitleId },
+                    { "fileCount", e.FileCount },
+                    { "sizeBytes", e.SizeBytes },
+                    { "modifiedDisplay", e.ModifiedUtc > DateTime.MinValue ? e.ModifiedUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm") : "Desconhecida" },
+                    { "isCurrent", e.IsCurrent },
+                    { "isBackup", e.IsBackup },
+                    { "isNewest", maxUtc > DateTime.MinValue && e.ModifiedUtc == maxUtc },
+                    { "deletable", e.Deletable }
+                });
+            }
+            return result;
+        }
+
+        public Dictionary<string, object> BackupCurrentSave(string overrideTitleId)
+        {
+            string tid = !string.IsNullOrEmpty(overrideTitleId) ? overrideTitleId : (DetectLocalTitleId() ?? "7952987A");
+            string curSaves = Path.Combine(_rootDir, "data", tid, "saves");
+            if (!Directory.Exists(curSaves) || Directory.GetFiles(curSaves, "*", SearchOption.AllDirectories).Length == 0)
+                throw new InvalidOperationException("Não há save ativo em data\\" + tid + "\\saves para fazer backup.");
+
+            string bkpName = "saves_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string bkpDir = Path.Combine(_rootDir, "data", tid, bkpName);
+            CopyDirectoryRecursive(curSaves, bkpDir);
+            EmitLog("[Save] Backup criado: " + bkpDir);
+            return new Dictionary<string, object> { { "backupName", bkpName }, { "path", bkpDir } };
+        }
+
+        public Dictionary<string, object> RestoreSaveById(string saveId)
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de importar ou restaurar um save.");
+            SaveEntry entry;
+            if (!_saveIndex.TryGetValue(saveId ?? "", out entry))
+                throw new ArgumentException("Save não encontrado. Atualize a lista e tente novamente.");
+            if (entry.IsCurrent)
+                throw new InvalidOperationException("Este já é o save ativo.");
+            return ImportSaveFromDirectory(entry.Path, entry.TitleId);
+        }
+
+        public Dictionary<string, object> ImportSaveFromDirectory(string sourceDir, string titleId)
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de importar um save.");
+            if (string.IsNullOrEmpty(sourceDir) || !Directory.Exists(sourceDir))
+                throw new ArgumentException("Pasta de save inválida.");
+
+            string tid = !string.IsNullOrEmpty(titleId) ? titleId : (ExtractTitleIdFromPath(sourceDir) ?? DetectLocalTitleId() ?? "7952987A");
+            string destSaves = Path.Combine(_rootDir, "data", tid, "saves");
+            if (string.Equals(Path.GetFullPath(sourceDir).TrimEnd('\\'), Path.GetFullPath(destSaves).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Origem e destino do save são iguais.");
+
+            string bkpCreated = "";
+            if (Directory.Exists(destSaves) && Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length > 0)
+            {
+                var bkp = BackupCurrentSave(tid);
+                bkpCreated = GetStr(bkp, "backupName", "");
+                Directory.Delete(destSaves, true);
+            }
+
+            CopyDirectoryRecursive(sourceDir, destSaves);
+            int copied = Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length;
+            string msg = string.Format("Save importado ({0} arquivos){1}.", copied, string.IsNullOrEmpty(bkpCreated) ? "" : (" · Backup criado: " + bkpCreated));
+            EmitLog("[Save] " + msg);
+            return new Dictionary<string, object> { { "copiedFiles", copied }, { "backupName", bkpCreated }, { "message", msg } };
+        }
+
+        public void DeleteBackupById(string saveId)
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de excluir backups.");
+            SaveEntry entry;
+            if (!_saveIndex.TryGetValue(saveId ?? "", out entry) || !entry.Deletable || !entry.IsBackup)
+                throw new UnauthorizedAccessException("Apenas backups locais saves_backup_* podem ser excluídos.");
+
+            string dataRoot = Path.GetFullPath(Path.Combine(_rootDir, "data")).TrimEnd('\\') + "\\";
+            string targetFull = Path.GetFullPath(entry.Path).TrimEnd('\\');
+            string folderName = Path.GetFileName(targetFull) ?? "";
+            if (!targetFull.StartsWith(dataRoot, StringComparison.OrdinalIgnoreCase) || !folderName.StartsWith("saves_backup_", StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedAccessException("Caminho fora da pasta autorizada de backups.");
+            if (ContainsReparsePoint(targetFull))
+                throw new UnauthorizedAccessException("Exclusão bloqueada: junction ou link simbólico detectado.");
+
+            Directory.Delete(targetFull, true);
+            EmitLog("[Save] Backup excluído: " + targetFull);
+        }
+
+        /* =====================================================================
+           SELECTIVE CACHE MANAGER (Canonical Path + Symlink/Junction Guard)
+           ===================================================================== */
+        public Dictionary<string, object> InspectCaches()
+        {
+            string c1 = Path.Combine(_rootDir, "cache");
+            string c2 = Path.Combine(_rootDir, "cache_vodka");
+            return new Dictionary<string, object>
+            {
+                { "cache", InspectSingleDir(c1) },
+                { "cacheVodka", InspectSingleDir(c2) }
+            };
+        }
+
+        private static Dictionary<string, object> InspectSingleDir(string dir)
+        {
+            string full = Path.GetFullPath(dir);
+            bool exists = Directory.Exists(full);
+            long bytes = 0;
+            int count = 0;
+            if (exists && !IsReparsePoint(full))
+            {
+                try
+                {
+                    foreach (string f in Directory.GetFiles(full, "*", SearchOption.AllDirectories))
+                    {
+                        bytes += new FileInfo(f).Length;
+                        count++;
+                    }
+                }
+                catch { }
+            }
+            return new Dictionary<string, object>
+            {
+                { "path", full },
+                { "exists", exists },
+                { "bytes", bytes },
+                { "fileCount", count }
+            };
+        }
+
+        public Dictionary<string, object> ClearCacheTarget(string target)
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de limpar o cache.");
+            string t = (target ?? "").Trim().ToLowerInvariant();
+            var targets = new List<string>();
+            if (t == "cache") targets.Add("cache");
+            else if (t == "cache_vodka") targets.Add("cache_vodka");
+            else if (t == "both") { targets.Add("cache"); targets.Add("cache_vodka"); }
+            else throw new UnauthorizedAccessException("Alvo de cache não autorizado: " + target);
+
+            string canonicalRoot = Path.GetFullPath(_rootDir).TrimEnd('\\');
+            int cleared = 0;
+            foreach (string folder in targets)
+            {
+                string expected = Path.GetFullPath(Path.Combine(canonicalRoot, folder)).TrimEnd('\\');
+                string parent = Path.GetDirectoryName(expected) ?? "";
+                if (!string.Equals(parent.TrimEnd('\\'), canonicalRoot, StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("Caminho de cache inválido.");
+                if (string.Equals(folder, "data", StringComparison.OrdinalIgnoreCase))
+                    throw new UnauthorizedAccessException("Pasta data\\ protegida contra exclusão.");
+                if (!Directory.Exists(expected)) continue;
+                if (ContainsReparsePoint(expected))
+                    throw new UnauthorizedAccessException("Limpeza bloqueada: junction ou link simbólico detectado em " + expected);
+
+                Directory.Delete(expected, true);
+                cleared++;
+                EmitLog("[Cache] Limpo com segurança: " + expected);
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "clearedCount", cleared },
+                { "message", cleared > 0 ? "Cache limpo com segurança (saves em data\\ preservados)." : "Diretório(s) de cache selecionado(s) já estava(m) vazio(s)." }
+            };
+        }
+
+        public static bool IsReparsePoint(string path)
+        {
+            try
+            {
+                var attrs = File.GetAttributes(path);
+                return (attrs & FileAttributes.ReparsePoint) != 0;
+            }
+            catch { return false; }
+        }
+
+        public static bool ContainsReparsePoint(string rootPath)
+        {
+            if (IsReparsePoint(rootPath)) return true;
+            try
+            {
+                foreach (string d in Directory.GetDirectories(rootPath, "*", SearchOption.AllDirectories))
+                {
+                    if (IsReparsePoint(d)) return true;
+                }
+            }
+            catch { return true; }
+            return false;
+        }
+
+        /* =====================================================================
+           MAINTENANCE, SUITE APPS & PLAY EXECUTION
+           ===================================================================== */
+        public Dictionary<string, object> LaunchSuiteApp(string appKey)
+        {
+            string exe;
+            string name;
+            if (appKey == "market") { exe = _marketEmpireExe; name = "MarketEmpire v3.1"; }
+            else if (appKey == "radio") { exe = _mediaRadioExe; name = "MediaRadio"; }
+            else if (appKey == "icons") { exe = _iconsInstallerExe; name = "Controller Icons v0.8.11"; }
+            else throw new ArgumentException("Aplicativo da suite desconhecido.");
+
+            if (!File.Exists(exe)) throw new FileNotFoundException(name + " não encontrado em " + exe);
+            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = true });
+            EmitLog("[Suite] " + name + " iniciado.");
+            return new Dictionary<string, object> { { "message", name + " iniciado." } };
+        }
+
+        public void OpenLogsFolder()
+        {
+            string logsDir = Path.Combine(_rootDir, "logs");
+            Directory.CreateDirectory(logsDir);
+            Process.Start("explorer.exe", logsDir);
+        }
+
+        public Dictionary<string, object> ApplyTdr15s()
+        {
+            string args = "/c reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\" /v TdrLevel /t REG_DWORD /d 3 /f && " +
+                          "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\" /v TdrDelay /t REG_DWORD /d 15 /f && " +
+                          "reg add \"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\" /v TdrDdiDelay /t REG_DWORD /d 15 /f";
+            var psi = new ProcessStartInfo("cmd.exe", args) { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
+            using (var p = Process.Start(psi))
+            {
+                if (p != null) p.WaitForExit();
+                bool ok = p != null && p.ExitCode == 0;
+                _hw.RefreshTdr();
+                return new Dictionary<string, object>
+                {
+                    { "ok", ok },
+                    { "hardware", GetHardwareDto() },
+                    { "message", ok ? "TDR ajustado para 15s! Reinicie o Windows para entrar em vigor." : "Operação cancelada ou sem permissão de Administrador." }
+                };
+            }
+        }
+
+        public Dictionary<string, object> ApplyNvidiaHeap()
+        {
+            if (!_hw.IsNvidia) throw new InvalidOperationException("Heap NV é exclusivo para placas NVIDIA.");
+            if (!File.Exists(_darnerExe)) throw new FileNotFoundException("bin\\darner.exe não encontrado.");
+            int mb = _hw.RecommendNvidiaHeapMb();
+            var psi = new ProcessStartInfo(_darnerExe, string.Format("nv-profile --mb {0} --exe nextena_victory.exe", mb))
+            {
+                Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden
+            };
+            using (var p = Process.Start(psi))
+            {
+                if (p != null) p.WaitForExit();
+                bool ok = p != null && p.ExitCode == 0;
+                return new Dictionary<string, object>
+                {
+                    { "ok", ok },
+                    { "message", ok ? ("Perfil NVIDIA Shader Heap (" + mb + " MB) aplicado.") : "Operação cancelada ou falhou." }
+                };
+            }
+        }
+
+        public Dictionary<string, object> StartGame()
+        {
+            lock (_playLock)
+            {
+                if (_starting || (_gameProcess != null && !_gameProcess.HasExited))
+                    return new Dictionary<string, object> { { "started", false }, { "message", "O jogo já está em execução ou iniciando." } };
+                _starting = true;
+            }
+
+            try
+            {
+                string gameDir;
+                string gameExe = ResolveTitleExe(GetStr(_config, "titleExe", ""), out gameDir);
+                if (string.IsNullOrEmpty(gameExe) || !File.Exists(gameExe))
+                    throw new InvalidOperationException("Selecione primeiro o executável principal (.exe) do título.");
+
+                bool isDarner, isNextena, isLarp;
+                string runtimeExe = ResolveRuntimeExe(out isDarner, out isNextena, out isLarp);
+                if (string.IsNullOrEmpty(runtimeExe) || !File.Exists(runtimeExe))
+                    throw new FileNotFoundException("Executável do emulador não encontrado: " + runtimeExe);
+
+                SaveLauncherIni();
+                EnsureHighPerformanceGpuPreference(runtimeExe);
+
+                string runtimeDir = Path.GetDirectoryName(runtimeExe) ?? _binDir;
+                int modMenu = GetInt(_config, "modMenu", MOD_MENYOO_ONLY);
+                bool menyooOn = modMenu == MOD_MENYOO_ONLY || modMenu == MOD_MENYOO_PLUS_VISE_SCRIPTS;
+
+                SyncMenyooAndMods(runtimeDir, modMenu, menyooOn, isLarp);
+
+                string logsDir = Path.Combine(_rootDir, "logs");
+                Directory.CreateDirectory(logsDir);
+                string mode = GetStr(_config, "console", "series-s");
+                string logPath = Path.Combine(logsDir, string.Format("instant-{0}-{1:yyyyMMdd-HHmmss}.log", mode, DateTime.Now));
+                _logWriter = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true };
+
+                bool skipIntro = GetBool(_config, "skipIntro", true);
+                string cliArgs = string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
+                if (isLarp && skipIntro) cliArgs += " -- -skipToIIS";
+
+                var psi = new ProcessStartInfo
+                {
+                    FileName = runtimeExe,
+                    Arguments = cliArgs,
+                    WorkingDirectory = runtimeDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+
+                PopulateEnvironmentVariables(psi, runtimeExe, runtimeDir, gameDir, menyooOn);
+
+                _gameProcess = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                _gameProcess.OutputDataReceived += (s, ev) => HandleGameLogLine(ev.Data);
+                _gameProcess.ErrorDataReceived += (s, ev) => HandleGameLogLine(ev.Data);
+                _gameProcess.Exited += OnGameProcessExited;
+
+                _gameProcess.Start();
+                _gameProcess.BeginOutputReadLine();
+                _gameProcess.BeginErrorReadLine();
+
+                EmitLog(string.Format("[Play] Iniciado {0} ({1}) | Log: {2}", Path.GetFileName(runtimeExe), mode, logPath));
+                var susp = UiSuspendChanged;
+                if (susp != null) susp(true);
+
+                return new Dictionary<string, object>
+                {
+                    { "started", true },
+                    { "runtimeName", Path.GetFileName(runtimeExe) },
+                    { "logPath", logPath }
+                };
+            }
+            catch
+            {
+                CloseLogWriter();
+                throw;
+            }
+            finally
+            {
+                lock (_playLock) { _starting = false; }
+            }
+        }
+
+        private void PopulateEnvironmentVariables(ProcessStartInfo psi, string runtimeExe, string runtimeDir, string gameDir, bool menyooOn)
+        {
+            string cacheDir = Path.Combine(_rootDir, "cache");
+            bool isVodka = Path.GetFileName(runtimeExe).ToLowerInvariant().Contains("vodka");
+            if (isVodka)
+            {
+                cacheDir = Path.Combine(_rootDir, "cache_vodka");
+                Directory.CreateDirectory(cacheDir);
+            }
+            string dataDir = Path.Combine(_rootDir, "data");
+            string rtFsrDir = Path.Combine(runtimeDir, "fsr");
+            string rtDlssDir = Path.Combine(runtimeDir, "dlss");
+            string fsrDir = Directory.Exists(rtFsrDir) ? rtFsrDir : Path.Combine(_binDir, "fsr");
+            string dlssDir = Directory.Exists(rtDlssDir) ? rtDlssDir : Path.Combine(_binDir, "dlss");
+
+            string workers = GetStr(_config, "workers", "2");
+            string psoBudget = GetStr(_config, "psoBudget", "8");
+            string vrs = GetStr(_config, "vrs", "0");
+            string winMode = GetStr(_config, "display", "windowed");
+            bool skipIntro = GetBool(_config, "skipIntro", true);
+            bool amdWave32 = GetBool(_config, "amdWave32", false);
+            bool rayTracing = GetBool(_config, "rayTracing", false);
+            string langCode = GetStr(_config, "language", "pt-BR");
+            string larpLang = langCode.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" :
+                              (langCode.StartsWith("es", StringComparison.OrdinalIgnoreCase) ? "es" :
+                              (langCode.StartsWith("fr", StringComparison.OrdinalIgnoreCase) ? "fr" :
+                              (langCode.StartsWith("tr", StringComparison.OrdinalIgnoreCase) ? "tr" :
+                              (langCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "pt-BR"))));
+
+            // Nextena / VIctory
+            psi.EnvironmentVariables["VICTORY_GAME_DIR"] = gameDir;
+            psi.EnvironmentVariables["VICTORY_CACHE_DIR"] = cacheDir;
+            psi.EnvironmentVariables["VICTORY_DATA_DIR"] = dataDir;
+            if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["VICTORY_FIDELITYFX_DIR"] = fsrDir;
+            psi.EnvironmentVariables["VICTORY_PIPELINE_WARMUP_FRAMES"] = "300";
+            psi.EnvironmentVariables["VICTORY_PIPELINE_WAIT_MS"] = psoBudget;
+            psi.EnvironmentVariables["VICTORY_PIPELINE_WORKERS"] = workers;
+            psi.EnvironmentVariables["VICTORY_PORT_PLACE_RETRY"] = "1";
+            psi.EnvironmentVariables["VICTORY_FAST_TEX_STREAM"] = "1";
+            psi.EnvironmentVariables["VICTORY_TEXTURE_NO_WAIT"] = "1";
+            psi.EnvironmentVariables["VICTORY_DSTORAGE_COALESCE"] = "1";
+            psi.EnvironmentVariables["VICTORY_DSTORAGE_STAGING_MB"] = "64";
+            psi.EnvironmentVariables["VICTORY_WINDOW_MODE"] = winMode;
+            psi.EnvironmentVariables["VICTORY_SKIP_INTRO"] = skipIntro ? "1" : "0";
+            psi.EnvironmentVariables["VICTORY_VRS"] = vrs;
+            psi.EnvironmentVariables["VICTORY_BVH_BUILDER"] = rayTracing ? "1" : "0";
+            psi.EnvironmentVariables["VICTORY_AMBIENT"] = "0.55";
+            psi.EnvironmentVariables["VICTORY_AMBIENT_AIR"] = "0.75";
+            psi.EnvironmentVariables["VICTORY_AMBIENT_FLOOR"] = "0.14";
+            psi.EnvironmentVariables["VICTORY_FSR_PC"] = "1";
+            if (amdWave32)
+            {
+                psi.EnvironmentVariables["VICTORY_HOST_RDNA"] = "1";
+                psi.EnvironmentVariables["VICTORY_HOST_WAVE"] = "32";
+                psi.EnvironmentVariables["VICTORY_FSR_VERSION"] = "3";
+            }
+            else if (_hw.IsAmd)
+            {
+                psi.EnvironmentVariables["VICTORY_HOST_RDNA"] = "1";
+                psi.EnvironmentVariables["VICTORY_FSR_VERSION"] = _hw.IsAmdRdna4 ? "4" : "3";
+            }
+
+            // Darner
+            psi.EnvironmentVariables["DARNER_HOME"] = _rootDir;
+            psi.EnvironmentVariables["DARNER_GAME_DIR"] = gameDir;
+            psi.EnvironmentVariables["DARNER_CACHE_DIR"] = cacheDir;
+            psi.EnvironmentVariables["DARNER_DATA_DIR"] = dataDir;
+
+            // LarpCity / larp-amd / VODKA
+            psi.EnvironmentVariables["LARP_GAME_DIR"] = gameDir;
+            psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
+            psi.EnvironmentVariables["LARP_DATA_DIR"] = dataDir;
+            if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["LARP_FSR_PATH"] = fsrDir;
+            if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["LARP_DLSS_PATH"] = dlssDir;
+            string rtShaderReplace = Path.Combine(runtimeDir, "shader-replace");
+            if (Directory.Exists(rtShaderReplace)) psi.EnvironmentVariables["LARP_SHADER_REPLACE"] = rtShaderReplace;
+            psi.EnvironmentVariables["LARP_PIPELINE_WAIT_MS"] = psoBudget;
+            psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
+            psi.EnvironmentVariables["LARP_DSTORAGE_WORKERS"] = _hw.RecommendDStorageWorkers().ToString();
+            psi.EnvironmentVariables["LARP_DSTORAGE_STAGING_MB"] = "64";
+            psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = winMode;
+            psi.EnvironmentVariables["LARP_TRAINER"] = "1";
+            psi.EnvironmentVariables["LARP_DS_TRIGGERS"] = "1";
+            psi.EnvironmentVariables["LARP_PROMPTS"] = "auto";
+            psi.EnvironmentVariables["LARP_NO_MODS"] = "0";
+            psi.EnvironmentVariables["LARP_LANGUAGE"] = larpLang;
+            if (_hw.IsAmd)
+            {
+                psi.EnvironmentVariables["LARP_COMPILER_GUARD"] = "1";
+                psi.EnvironmentVariables["LARP_BVH_FENCES"] = "1";
+            }
+            if (amdWave32)
+            {
+                psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
+            }
+            if (isVodka && _hw.IsAmd)
+            {
+                psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "1";
+                psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "2";
+                psi.EnvironmentVariables["LARP_PIPELINE_WORKERS"] = "2";
+                psi.EnvironmentVariables["LARP_IN_WORLD_PIPELINE_WORKERS"] = "1";
+            }
+
+            // Menyoo DX12
+            psi.EnvironmentVariables["MENYOO_DX12"] = menyooOn ? "1" : "0";
+            psi.EnvironmentVariables["MENYOO_DX12_LIVE_HOOKS"] = menyooOn ? "1" : "0";
+            psi.EnvironmentVariables["MENYOO_DX12_DIR"] = Path.Combine(runtimeDir, "menyooStuff");
+        }
+
+        private void HandleGameLogLine(string line)
+        {
+            if (line == null) return;
+            string clean = Regex.Replace(line, @"\x1B\[[0-9;]*m", "");
+            lock (_logLock)
+            {
+                try { if (_logWriter != null) _logWriter.WriteLine(clean); } catch { }
+            }
+            if (clean.Contains("build ") || clean.Contains("FSR:") || clean.Contains("DLSS") ||
+                clean.Contains("wave lanes") || clean.Contains("ERROR") || clean.Contains("fps,") ||
+                clean.Contains("pipelines:") || clean.Contains("AMD GPU") || clean.Contains("ViceHook") ||
+                clean.Contains("Menyoo"))
+            {
+                EmitLog(clean);
+            }
+        }
+
+        private void OnGameProcessExited(object sender, EventArgs e)
+        {
+            int code = 0;
+            try { code = _gameProcess.ExitCode; } catch { }
+            CloseLogWriter();
+            EmitLog(string.Format("[Launcher] Jogo encerrado (código {0}).", code));
+
+            string hint = "";
+            if (code == -2005270523)
+            {
+                hint = _hw.IsNvidia
+                    ? "Erro DXGI (-2005270523) em NVIDIA: aplique Heap NV em Saves & Manutenção."
+                    : (_hw.TdrDelay < 10 ? "Timeout de GPU (-2005270523): aplique TDR 15s em Saves & Manutenção." : "Erro DXGI_ERROR_DEVICE_REMOVED (-2005270523). Verifique o log.");
+            }
+            var susp = UiSuspendChanged;
+            if (susp != null) susp(false);
+            var h = GameExited;
+            if (h != null) h(code, hint);
+        }
+
+        private void CloseLogWriter()
+        {
+            lock (_logLock)
+            {
+                try { if (_logWriter != null) { _logWriter.Flush(); _logWriter.Dispose(); _logWriter = null; } } catch { }
+            }
+        }
+
+        private void EnsureHighPerformanceGpuPreference(string exePath)
+        {
+            if (!_hw.IsHybridMultiGpu || string.IsNullOrEmpty(exePath)) return;
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\DirectX\UserGpuPreferences"))
+                {
+                    if (key != null) key.SetValue(exePath, "GpuPreference=2;", RegistryValueKind.String);
+                }
+            }
+            catch { }
+        }
+
+        private string ResolveRuntimeExe(out bool isDarner, out bool isNextena, out bool isLarp)
+        {
+            isDarner = false; isNextena = false; isLarp = false;
+            int idx = GetInt(_config, "runtime", RT_AUTO);
+            if (idx == RT_LARPCITY) { isLarp = true; return _larpCityExe; }
+            if (idx == RT_LARP_AMD) { isLarp = true; return _larpAmdExe; }
+            if (idx == RT_VODKA) { isLarp = true; return _vodkaExe; }
+            if (idx == RT_CUSTOM)
+            {
+                string custom = GetStr(_config, "customRuntime", "").Trim().Trim('"');
+                string fn = Path.GetFileName(custom).ToLowerInvariant();
+                isDarner = fn.Contains("darner");
+                isNextena = fn.Contains("victory") || fn.Contains("nextena");
+                isLarp = fn.Contains("larp") || fn.Contains("vodka");
+                return custom;
+            }
+            bool pickDarner = (idx == RT_DARNER) || (idx == RT_AUTO && _hw.IsNvidia);
+            if (pickDarner && File.Exists(_darnerExe)) { isDarner = true; return _darnerExe; }
+            if (File.Exists(_nextenaExe)) { isNextena = true; return _nextenaExe; }
+            if (File.Exists(_darnerExe)) { isDarner = true; return _darnerExe; }
+            return _nextenaExe;
+        }
+
+        private void SyncMenyooAndMods(string runtimeDir, int modMenu, bool menyooOn, bool isLarp)
+        {
+            string dstDll = Path.Combine(runtimeDir, "dxgi.dll");
+            string dstDisabled = Path.Combine(runtimeDir, "dxgi.dll.menyoo_disabled");
+            bool isExternal = !string.Equals(runtimeDir.TrimEnd('\\'), _binDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+            if (menyooOn)
+            {
+                if (!File.Exists(dstDll) && File.Exists(dstDisabled)) File.Move(dstDisabled, dstDll);
+                if (isExternal)
+                {
+                    string[] chainFiles = { "dxgi.dll", "button-icons-chain.dll", "larp-button-icons.art", "larp-button-icons.ini" };
+                    foreach (string cf in chainFiles)
+                    {
+                        string s = Path.Combine(_binDir, cf);
+                        if (File.Exists(s))
+                        {
+                            try { File.Copy(s, Path.Combine(runtimeDir, cf), true); } catch { }
+                        }
+                    }
+                    string srcStuff = Path.Combine(_binDir, "menyooStuff");
+                    string dstStuff = Path.Combine(runtimeDir, "menyooStuff");
+                    if (Directory.Exists(srcStuff)) CopyDirectoryPreserveExisting(srcStuff, dstStuff, false);
+                    ApplyMenyooConfigFile(Path.Combine(dstStuff, "menyooConfig.ini"));
+                }
+                if (File.Exists(_marketEmpireSensorSrc))
+                {
+                    try
+                    {
+                        string pDir = Path.Combine(runtimeDir, "menyooStuff", "plugins");
+                        Directory.CreateDirectory(pDir);
+                        File.Copy(_marketEmpireSensorSrc, Path.Combine(pDir, "MarketEmpireSensor.dll"), true);
+                    }
+                    catch { }
+                }
+            }
+            else
+            {
+                bool chained = File.Exists(Path.Combine(runtimeDir, "button-icons-chain.dll"));
+                if (!chained && File.Exists(dstDll))
+                {
+                    try
+                    {
+                        if (File.Exists(dstDisabled)) File.Delete(dstDisabled);
+                        File.Move(dstDll, dstDisabled);
+                    }
+                    catch { }
+                }
+            }
+
+            // Toggle Kerosene / VISE mutually exclusively so two mod menus never overlap
+            bool keroseneOn = modMenu == MOD_KEROSENE_ONLY;
+            bool viseCoreOn = modMenu == MOD_VISE_ONLY || modMenu == MOD_MENYOO_PLUS_VISE_SCRIPTS;
+            bool viseMenuOn = modMenu == MOD_VISE_ONLY;
+
+            string modsDir = isLarp ? Path.Combine(runtimeDir, "mods") : Path.Combine(_rootDir, "mods");
+            Directory.CreateDirectory(modsDir);
+            ToggleFileState(Path.Combine(modsDir, "Kerosene.asi"), Path.Combine(modsDir, "Kerosene.asi.disabled"), keroseneOn);
+
+            string viseSrc = Path.Combine(_binDir, "vise");
+            if (Directory.Exists(viseSrc) && viseCoreOn)
+            {
+                string viseDstCore = Path.Combine(runtimeDir, "vise_core.dll");
+                string viseSrcCore = Path.Combine(viseSrc, "vise_core.dll");
+                if (File.Exists(viseSrcCore) && !File.Exists(viseDstCore))
+                {
+                    try { File.Copy(viseSrcCore, viseDstCore, false); } catch { }
+                }
+                string plugDir = Path.Combine(runtimeDir, "plugins");
+                Directory.CreateDirectory(plugDir);
+                ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), viseMenuOn);
+            }
+            else
+            {
+                string plugDir = Path.Combine(runtimeDir, "plugins");
+                ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), false);
+            }
+        }
+
+        private static void ToggleFileState(string activePath, string disabledPath, bool enable)
+        {
+            try
+            {
+                if (enable)
+                {
+                    if (!File.Exists(activePath) && File.Exists(disabledPath)) File.Move(disabledPath, activePath);
+                }
+                else
+                {
+                    if (File.Exists(activePath))
+                    {
+                        if (File.Exists(disabledPath)) File.Delete(disabledPath);
+                        File.Move(activePath, disabledPath);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        /* =====================================================================
+           UPDATES (GitHub Releases + PE MZ + Optional SHA-256) & UPSTREAM RADAR
+           ===================================================================== */
+        public Dictionary<string, object> CheckUpdate()
+        {
+            var info = GitHubUpdater.FetchLatestRelease(Program.GitHubRepo);
+            _latestRelease = info;
+            _latestShaSumsUrl = "";
+            if (info != null && info.Success)
+            {
+                try
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Encoding = Encoding.UTF8;
+                        wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                        string json = wc.DownloadString("https://api.github.com/repos/" + Program.GitHubRepo + "/releases/latest");
+                        var sm = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*SHA256SUMS[^\"]*\\.txt)\"", RegexOptions.IgnoreCase);
+                        if (sm.Success) _latestShaSumsUrl = sm.Groups[1].Value.Replace("\\/", "/");
+                    }
+                }
+                catch { }
+            }
+
+            bool newer = info != null && info.Success && GitHubUpdater.IsNewerVersion(info.TagName, Program.AppVersion);
+            return new Dictionary<string, object>
+            {
+                { "success", info != null && info.Success },
+                { "tagName", info != null ? info.TagName : "" },
+                { "title", info != null ? info.Title : "" },
+                { "htmlUrl", info != null ? info.HtmlUrl : Program.GitHubReleasesUrl },
+                { "publishedAt", info != null ? info.PublishedAt : "" },
+                { "body", info != null ? info.Body : "" },
+                { "exeDownloadUrl", info != null ? info.ExeDownloadUrl : "" },
+                { "sha256Url", _latestShaSumsUrl },
+                { "updateAvailable", newer },
+                { "error", info != null ? info.Error : "Sem resposta." }
+            };
+        }
+
+        public void OpenReleasesPage()
+        {
+            string url = (_latestRelease != null && !string.IsNullOrEmpty(_latestRelease.HtmlUrl))
+                ? _latestRelease.HtmlUrl : Program.GitHubReleasesUrl;
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+
+        public Dictionary<string, object> DownloadAndApplyUpdate()
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de atualizar o launcher.");
+            if (_latestRelease == null || !_latestRelease.Success || string.IsNullOrEmpty(_latestRelease.ExeDownloadUrl))
+                throw new InvalidOperationException("Nenhuma release com executável disponível.");
+
+            string curExe = Application.ExecutablePath;
+            string newExe = curExe + ".new";
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                var req = (HttpWebRequest)WebRequest.Create(_latestRelease.ExeDownloadUrl);
+                req.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                req.AllowAutoRedirect = true;
+                req.Timeout = 30000;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var rs = resp.GetResponseStream())
+                using (var ws = new FileStream(newExe, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    long total = resp.ContentLength;
+                    long rec = 0;
+                    byte[] buf = new byte[65536];
+                    int n;
+                    int lastPct = -1;
+                    while ((n = rs.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        ws.Write(buf, 0, n);
+                        rec += n;
+                        if (total > 0)
+                        {
+                            int pct = (int)((rec * 100L) / total);
+                            if (pct != lastPct)
+                            {
+                                lastPct = pct;
+                                var ph = UpdateProgress;
+                                if (ph != null) ph(pct, string.Format("Baixando {0}... {1}% ({2:0.0} / {3:0.0} MB)", _latestRelease.TagName, pct, rec / 1048576.0, total / 1048576.0));
+                            }
+                        }
+                    }
+                }
+
+                var fi = new FileInfo(newExe);
+                if (!fi.Exists || fi.Length < 40960) throw new Exception("Executável baixado incompleto.");
+                byte[] hdr = new byte[2];
+                using (var fs = File.OpenRead(newExe)) fs.Read(hdr, 0, 2);
+                if (hdr[0] != (byte)'M' || hdr[1] != (byte)'Z') throw new Exception("Assinatura PE/EXE inválida.");
+
+                // Optional SHA-256 verification against release SHA256SUMS*.txt
+                if (!string.IsNullOrEmpty(_latestShaSumsUrl))
+                {
+                    var ph = UpdateProgress;
+                    if (ph != null) ph(99, "Verificando integridade SHA-256...");
+                    VerifyDownloadedSha256(newExe, _latestShaSumsUrl);
+                }
+
+                string batPath = Path.Combine(Path.GetTempPath(), "menyoo_launcher_upd_" + Process.GetCurrentProcess().Id + ".cmd");
+                string bat = "@echo off\r\nping 127.0.0.1 -n 3 >nul\r\nmove /Y \"" + newExe + "\" \"" + curExe + "\" >nul\r\nstart \"\" \"" + curExe + "\"\r\ndel \"%~f0\" >nul 2>&1\r\n";
+                File.WriteAllText(batPath, bat, Encoding.Default);
+                SaveLauncherIni();
+                SaveUiState();
+                Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + batPath + "\"") { CreateNoWindow = true, UseShellExecute = false });
+                return new Dictionary<string, object> { { "restarting", true }, { "message", "Atualização verificada! Reiniciando launcher..." } };
+            }
+            catch
+            {
+                try { if (File.Exists(newExe)) File.Delete(newExe); } catch { }
+                throw;
+            }
+        }
+
+        private static void VerifyDownloadedSha256(string filePath, string sumsUrl)
+        {
+            string text;
+            using (var wc = new WebClient())
+            {
+                wc.Encoding = Encoding.UTF8;
+                wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                text = wc.DownloadString(sumsUrl);
+            }
+            var m = Regex.Match(text, @"([0-9a-fA-F]{64})\s+\*?Menyoo_Instant_Launcher\.exe", RegexOptions.IgnoreCase);
+            if (!m.Success) return;
+            string expected = m.Groups[1].Value.ToLowerInvariant();
+            string actual;
+            using (var sha = SHA256.Create())
+            using (var fs = File.OpenRead(filePath))
+            {
+                actual = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+            }
+            if (actual != expected)
+                throw new Exception("Falha na verificação SHA-256! Esperado " + expected.Substring(0, 12) + "..., obtido " + actual.Substring(0, 12) + "...");
+        }
+
+        public List<Dictionary<string, object>> CheckRadar()
+        {
+            var items = new List<Dictionary<string, object>>();
+            var targets = new[]
+            {
+                Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
+                Tuple.Create("larp-amd (Radeon)", "LarpAmd/larp-amd", "amd-4.7.2"),
+                Tuple.Create("Darner", "DarnerApp/Darner", "v2026.12.12.03"),
+                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.5.0"),
+                Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
+                Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.3.0")
+            };
+
+            foreach (var t in targets)
+            {
+                try
+                {
+                    var rel = GitHubUpdater.FetchLatestRelease(t.Item2);
+                    bool ok = rel != null && rel.Success;
+                    items.Add(new Dictionary<string, object>
+                    {
+                        { "name", t.Item1 },
+                        { "localVersion", t.Item3 },
+                        { "remoteVersion", ok ? rel.TagName : "" },
+                        { "upToDate", ok && string.Equals(rel.TagName, t.Item3, StringComparison.OrdinalIgnoreCase) },
+                        { "error", ok ? "" : (rel != null ? rel.Error : "Offline") }
+                    });
+                }
+                catch (Exception ex)
+                {
+                    items.Add(new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
+                }
+            }
+
+            try
+            {
+                string vTag = GitHubUpdater.FetchGiteaLatestTag("https://git.vodka-emu.org/api/v1/repos/vodka/vodka/releases/latest");
+                bool vok = !string.IsNullOrEmpty(vTag);
+                items.Add(new Dictionary<string, object>
+                {
+                    { "name", "VODKA Emulator" },
+                    { "localVersion", "v0.7.0" },
+                    { "remoteVersion", vTag },
+                    { "upToDate", vok && string.Equals(vTag, "v0.7.0", StringComparison.OrdinalIgnoreCase) },
+                    { "error", vok ? "" : "Indisponível" }
+                });
+            }
+            catch (Exception ex)
+            {
+                items.Add(new Dictionary<string, object> { { "name", "VODKA Emulator" }, { "localVersion", "v0.7.0" }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
+            }
+
+            return items;
+        }
+
+        /* =====================================================================
+           SHARED STATIC HELPERS
+           ===================================================================== */
+        public static string ResolveTitleExe(string inputPath, out string titleDir)
+        {
+            titleDir = "";
+            string clean = (inputPath ?? "").Trim().Trim('"').TrimEnd('\\');
+            if (string.IsNullOrEmpty(clean)) return "";
+            if (File.Exists(clean) && clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                titleDir = Path.GetDirectoryName(clean) ?? "";
+                return clean;
+            }
+            if (Directory.Exists(clean))
+            {
+                titleDir = clean;
+                try
+                {
+                    string[] exes = Directory.GetFiles(clean, "*.exe", SearchOption.TopDirectoryOnly);
+                    string best = null;
+                    long bestSize = -1;
+                    foreach (string exe in exes)
+                    {
+                        string fn = Path.GetFileName(exe).ToLowerInvariant();
+                        if (fn.StartsWith("larp") || fn.StartsWith("unins") || fn.StartsWith("crash") ||
+                            fn.StartsWith("setup") || fn.StartsWith("launcher") || fn.StartsWith("menyoo") ||
+                            fn.StartsWith("vc_redist") || fn.StartsWith("dxsetup")) continue;
+                        if (fn.EndsWith("_master.exe")) return exe;
+                        long len = 0;
+                        try { len = new FileInfo(exe).Length; } catch { }
+                        if (len > bestSize) { bestSize = len; best = exe; }
+                    }
+                    if (!string.IsNullOrEmpty(best)) return best;
+                }
+                catch { }
+            }
+            return "";
+        }
+
+        private string DetectLocalTitleId()
+        {
+            string dataRoot = Path.Combine(_rootDir, "data");
+            if (Directory.Exists(dataRoot))
+            {
+                try
+                {
+                    foreach (string sub in Directory.GetDirectories(dataRoot))
+                    {
+                        string n = Path.GetFileName(sub);
+                        if (IsHexTitleId(n)) return n;
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static bool IsHexTitleId(string s)
+        {
+            return !string.IsNullOrEmpty(s) && Regex.IsMatch(s, "^[0-9A-Fa-f]{8}$");
+        }
+
+        private static string ExtractTitleIdFromPath(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return null;
+            foreach (string part in p.Split('\\', '/'))
+                if (IsHexTitleId(part)) return part.ToUpperInvariant();
+            return null;
+        }
+
+        private static void CopyDirectoryRecursive(string sourceDir, string destDir)
+        {
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string name = Path.GetFileName(file);
+                if (name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                File.Copy(file, Path.Combine(destDir, name), true);
+            }
+            foreach (string sub in Directory.GetDirectories(sourceDir))
+                CopyDirectoryRecursive(sub, Path.Combine(destDir, Path.GetFileName(sub)));
+        }
+
+        private static void CopyDirectoryPreserveExisting(string sourceDir, string destDir, bool overwrite)
+        {
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string name = Path.GetFileName(file);
+                if (name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                string dst = Path.Combine(destDir, name);
+                if (overwrite || !File.Exists(dst)) File.Copy(file, dst, true);
+            }
+            foreach (string sub in Directory.GetDirectories(sourceDir))
+                CopyDirectoryPreserveExisting(sub, Path.Combine(destDir, Path.GetFileName(sub)), overwrite);
+        }
+
+        public static void AtomicWriteText(string path, string content)
+        {
+            string dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            string tmp = path + ".tmp." + Process.GetCurrentProcess().Id;
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
+            if (File.Exists(path)) File.Replace(tmp, path, null, true);
+            else File.Move(tmp, path);
+        }
+
+        public static string GetStr(Dictionary<string, object> d, string k, string def)
+        {
+            object v;
+            if (d != null && d.TryGetValue(k, out v) && v != null) return Convert.ToString(v);
+            return def;
+        }
+
+        public static int GetInt(Dictionary<string, object> d, string k, int def)
+        {
+            object v;
+            if (d != null && d.TryGetValue(k, out v) && v != null)
+            {
+                int n;
+                if (int.TryParse(Convert.ToString(v), out n)) return n;
+            }
+            return def;
+        }
+
+        public static bool GetBool(Dictionary<string, object> d, string k, bool def)
+        {
+            object v;
+            if (d != null && d.TryGetValue(k, out v) && v != null)
+            {
+                if (v is bool) return (bool)v;
+                string s = Convert.ToString(v).Trim().ToLowerInvariant();
+                if (s == "true" || s == "1") return true;
+                if (s == "false" || s == "0") return false;
+            }
+            return def;
+        }
+
+        public static Dictionary<string, object> GetDict(Dictionary<string, object> d, string k)
+        {
+            object v;
+            if (d != null && d.TryGetValue(k, out v) && v is Dictionary<string, object>)
+                return (Dictionary<string, object>)v;
+            return new Dictionary<string, object>();
+        }
+
+        public static List<object> GetList(Dictionary<string, object> d, string k)
+        {
+            object v;
+            if (d != null && d.TryGetValue(k, out v))
+            {
+                if (v is List<object>) return (List<object>)v;
+                if (v is object[]) return new List<object>((object[])v);
+            }
+            return new List<object>();
+        }
+
+        private static int ClampInt(int v, int min, int max)
+        {
+            return v < min ? min : (v > max ? max : v);
+        }
+
+        public void Shutdown()
+        {
+            SaveLauncherIni();
+            SaveUiState();
+            CloseLogWriter();
+        }
+    }
+}

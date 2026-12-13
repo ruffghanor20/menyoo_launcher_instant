@@ -6,6 +6,8 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.4.1";
+        public const string AppVersion = "2.5.0";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -26,6 +28,9 @@ namespace MenyooInstantLauncher
 
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string lpPathName);
 
         [STAThread]
         private static void Main(string[] args)
@@ -94,10 +99,212 @@ namespace MenyooInstantLauncher
                 return;
             }
 
+            // Headless isolated self-test for bridge security, settings.ini, saves & cache guards (`--self-test <tempDir>`)
+            if (args != null && args.Length >= 2 && args[0] == "--self-test")
+            {
+                AttachConsole(-1);
+                Environment.ExitCode = RunSelfTests(args[1]);
+                return;
+            }
+
+            bool legacyUi = false;
+            string captureDir = null;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--legacy-ui" || args[i] == "--winforms") legacyUi = true;
+                    else if (args[i] == "--capture-screenshots" && i + 1 < args.Length) captureDir = args[++i];
+                }
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            EmbeddedBundleExtractor.EnsureExtracted(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
-            Application.Run(new LauncherForm());
+            string rootDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            EmbeddedBundleExtractor.EnsureExtracted(rootDir);
+
+            if (legacyUi)
+            {
+                Application.Run(new LauncherForm());
+                return;
+            }
+
+            RegisterWebView2Resolver(rootDir);
+            string fallbackReason;
+            bool needFallback = TryRunWebViewUi(rootDir, captureDir, out fallbackReason);
+            if (needFallback && string.IsNullOrEmpty(captureDir))
+            {
+                if (!string.IsNullOrEmpty(fallbackReason) && !fallbackReason.Contains("Troca manual"))
+                {
+                    MessageBox.Show(
+                        fallbackReason + "\n\nAbrindo a interface clássica WinForms de fallback (todas as funcionalidades preservadas).",
+                        "Menyoo Instant Launcher — Fallback WinForms",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                Application.Run(new LauncherForm());
+            }
+        }
+
+        private static void RegisterWebView2Resolver(string rootDir)
+        {
+            string wvDir = Path.Combine(rootDir, "bin", "webview2");
+            if (Directory.Exists(wvDir))
+            {
+                try { SetDllDirectory(wvDir); } catch { }
+            }
+            AppDomain.CurrentDomain.AssemblyResolve += (s, ev) =>
+            {
+                try
+                {
+                    string asmName = new AssemblyName(ev.Name).Name + ".dll";
+                    string candidate = Path.Combine(wvDir, asmName);
+                    if (File.Exists(candidate)) return Assembly.LoadFrom(candidate);
+                }
+                catch { }
+                return null;
+            };
+        }
+
+        private static string ResolveUiFolder(string rootDir)
+        {
+            string bundled = Path.Combine(rootDir, "bin", "ui");
+            if (File.Exists(Path.Combine(bundled, "index.html"))) return bundled;
+            string devRepo = Path.Combine(rootDir, "src", "UI");
+            if (File.Exists(Path.Combine(devRepo, "index.html"))) return devRepo;
+            string siblingRepo = Path.Combine(rootDir, "menyoo_launcher_instant_repo", "src", "UI");
+            if (File.Exists(Path.Combine(siblingRepo, "index.html"))) return siblingRepo;
+            return bundled;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryRunWebViewUi(string rootDir, string captureDir, out string fallbackReason)
+        {
+            fallbackReason = null;
+            try
+            {
+                string uiFolder = ResolveUiFolder(rootDir);
+                var svc = new LauncherService(rootDir);
+                using (var form = new WebViewHostForm(svc, uiFolder, captureDir))
+                {
+                    Application.Run(form);
+                    if (form.FallbackToLegacyRequested)
+                    {
+                        fallbackReason = form.FallbackReason;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                fallbackReason = "WebView2 indisponível (" + ex.Message + ").";
+                return true;
+            }
+        }
+
+        private static int RunSelfTests(string tempRoot)
+        {
+            int passed = 0;
+            int failed = 0;
+            Action<string, bool, string> check = (name, ok, detail) =>
+            {
+                if (ok) { passed++; Console.WriteLine("[PASS] " + name); }
+                else { failed++; Console.WriteLine("[FAIL] " + name + " :: " + detail); }
+            };
+
+            try
+            {
+                Directory.CreateDirectory(tempRoot);
+                var svc = new LauncherService(tempRoot);
+                var router = new BridgeRouter(svc, null, null, null, null);
+                const string trusted = "https://app.vice.local/index.html";
+
+                // 1. Bridge origin rejection
+                string r1 = router.HandleSyncForTest("https://evil.example/index.html", "{\"v\":1,\"id\":\"1\",\"type\":\"app.bootstrap\",\"payload\":{}}");
+                check("Bridge.RejectUntrustedOrigin", r1.Contains("\"UNTRUSTED_ORIGIN\""), r1);
+
+                // 2. Bridge unknown / arbitrary command rejection
+                string r2 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"2\",\"type\":\"shell.exec\",\"payload\":{\"cmd\":\"calc.exe\"}}");
+                check("Bridge.RejectForbiddenOp", r2.Contains("\"FORBIDDEN_OP\""), r2);
+
+                // 3. Bridge invalid JSON rejection
+                string r3 = router.HandleSyncForTest(trusted, "{broken-json");
+                check("Bridge.RejectMalformedJson", r3.Contains("\"INVALID_JSON\""), r3);
+
+                // 4. Bridge valid bootstrap
+                string r4 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"4\",\"type\":\"app.bootstrap\",\"payload\":{}}");
+                check("Bridge.BootstrapOk", r4.Contains("\"ok\":true") && r4.Contains("\"version\":\"" + AppVersion + "\""), r4);
+
+                // 5. settings.ini comment & unknown key preservation
+                string iniDir = Path.Combine(tempRoot, "data", "7952987A");
+                Directory.CreateDirectory(iniDir);
+                string iniPath = Path.Combine(iniDir, "settings.ini");
+                File.WriteAllText(iniPath, "; Original header comment\r\n[picture]\r\n; Keep me\r\nresolution = 1920x1080\r\ncustom_unknown_key = keep_value\r\n[untested]\r\ntexture_quality = high\r\n", new UTF8Encoding(false));
+                string r5 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"5\",\"type\":\"graphics.save\",\"payload\":{\"values\":{\"resolution\":\"2560x1440\",\"antilag2\":\"on\"}}}");
+                string savedIni = File.ReadAllText(iniPath, Encoding.UTF8);
+                check("SettingsIni.PreserveCommentsAndUnknownKeys",
+                    r5.Contains("\"ok\":true") && savedIni.Contains("; Original header comment") && savedIni.Contains("; Keep me") &&
+                    savedIni.Contains("custom_unknown_key = keep_value") && savedIni.Contains("resolution = 2560x1440") && savedIni.Contains("antilag2 = on"),
+                    savedIni);
+
+                // 6. Named profiles CRUD + atomic launcher-ui.json
+                string r6 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"6\",\"type\":\"profiles.save\",\"payload\":{\"name\":\"Vice Test\",\"config\":{\"runtime\":3,\"console\":\"series-s\",\"modMenu\":0},\"graphics\":{\"resolution\":\"1920x1080\"}}}");
+                check("Profiles.SaveAndAtomicJson", r6.Contains("\"ok\":true") && File.Exists(Path.Combine(tempRoot, "launcher-ui.json")), r6);
+
+                // 7. Save backup before restore & data preservation
+                string activeSaveDir = Path.Combine(tempRoot, "data", "7952987A", "saves");
+                string extSaveDir = Path.Combine(tempRoot, "ext_save");
+                Directory.CreateDirectory(activeSaveDir);
+                Directory.CreateDirectory(extSaveDir);
+                File.WriteAllText(Path.Combine(activeSaveDir, "slot0.sav"), "OLD_SAVE_DATA");
+                File.WriteAllText(Path.Combine(extSaveDir, "slot0.sav"), "NEW_SAVE_DATA");
+                svc.ImportSaveFromDirectory(extSaveDir, "7952987A");
+                string[] backups = Directory.GetDirectories(Path.Combine(tempRoot, "data", "7952987A"), "saves_backup_*");
+                check("Saves.PreBackupBeforeOverwrite",
+                    backups.Length == 1 && File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NEW_SAVE_DATA" &&
+                    File.ReadAllText(Path.Combine(backups[0], "slot0.sav")) == "OLD_SAVE_DATA",
+                    "backups=" + backups.Length);
+
+                // 8. Selective cache clear (cache vs cache_vodka) + data/ protection + unauthorized target block
+                string c1 = Path.Combine(tempRoot, "cache");
+                string c2 = Path.Combine(tempRoot, "cache_vodka");
+                Directory.CreateDirectory(c1);
+                Directory.CreateDirectory(c2);
+                File.WriteAllText(Path.Combine(c1, "pso.bin"), "123");
+                File.WriteAllText(Path.Combine(c2, "vodka.bin"), "456");
+                string r8a = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8a\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"../data\"}}");
+                string r8b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8b\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
+                check("Cache.BlockTraversalAndSelectiveVodka",
+                    r8a.Contains("\"UNAUTHORIZED\"") && r8b.Contains("\"ok\":true") &&
+                    Directory.Exists(c1) && !Directory.Exists(c2) && Directory.Exists(activeSaveDir),
+                    r8a + " | " + r8b);
+
+                // 9. Junction / ReparsePoint guard on cache folder
+                string victimDir = Path.Combine(tempRoot, "protected_victim");
+                Directory.CreateDirectory(victimDir);
+                File.WriteAllText(Path.Combine(victimDir, "precious.txt"), "DO_NOT_DELETE");
+                string juncCache = Path.Combine(tempRoot, "cache_vodka");
+                var mk = Process.Start(new ProcessStartInfo("cmd.exe", "/c mklink /J \"" + juncCache + "\" \"" + victimDir + "\"") { CreateNoWindow = true, UseShellExecute = false });
+                if (mk != null) mk.WaitForExit();
+                string r9 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"9\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
+                check("Cache.BlockJunctionDeletion",
+                    r9.Contains("\"UNAUTHORIZED\"") && File.Exists(Path.Combine(victimDir, "precious.txt")),
+                    r9);
+
+                // 10. Config schema=2 backward compatibility
+                svc.SaveLauncherIni();
+                string iniOut = File.ReadAllText(Path.Combine(tempRoot, "launcher.ini"), Encoding.UTF8);
+                check("Config.LauncherIniSchema2", iniOut.Contains("schema=2") && iniOut.Contains("mod_menu="), iniOut);
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                Console.WriteLine("[FAIL] UnhandledException :: " + ex.Message);
+            }
+
+            Console.WriteLine(string.Format("SUMMARY: Passed={0} Failed={1}", passed, failed));
+            return failed == 0 ? 0 : 1;
         }
     }
 
@@ -220,7 +427,9 @@ namespace MenyooInstantLauncher
                 File.Exists(Path.Combine(binDir, "darner.exe")) &&
                 File.Exists(Path.Combine(binDir, "nextena_victory.exe")) &&
                 File.Exists(Path.Combine(binDir, "runtimes", "larpcity", "larp.exe")) &&
-                File.Exists(Path.Combine(binDir, "runtimes", "vodka", "vodka.exe"));
+                File.Exists(Path.Combine(binDir, "runtimes", "vodka", "vodka.exe")) &&
+                File.Exists(Path.Combine(binDir, "ui", "index.html")) &&
+                File.Exists(Path.Combine(binDir, "webview2", "Microsoft.Web.WebView2.WinForms.dll"));
 
             if (corePresent && File.Exists(stampPath))
             {
