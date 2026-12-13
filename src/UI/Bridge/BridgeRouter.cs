@@ -47,7 +47,15 @@ namespace MenyooInstantLauncher
             "profiles.rename",
             "profiles.delete",
             "ui.preferences.save",
-            "ui.fallbackLegacy"
+            "ui.fallbackLegacy",
+            "stream.list",
+            "stream.toggle",
+            "stream.delete",
+            "stream.import",
+            "stream.createJersey",
+            "stream.openFolder",
+            "stream.openTtpf",
+            "stream.syncNow"
         };
 
         private readonly LauncherService _svc;
@@ -85,7 +93,7 @@ namespace MenyooInstantLauncher
             }
 
             // UI-thread operations (native dialogs, immediate state mutations)
-            if (type == "game.pick" || type == "runtime.pick" || type == "saves.import" || type == "ui.fallbackLegacy")
+            if (type == "game.pick" || type == "runtime.pick" || type == "saves.import" || type == "ui.fallbackLegacy" || type == "stream.import")
             {
                 try
                 {
@@ -291,6 +299,26 @@ namespace MenyooInstantLauncher
                 }
             }
 
+            if (type == "stream.import")
+            {
+                using (var dlg = new OpenFileDialog())
+                {
+                    dlg.Title = "Selecione arquivos RAGE9 (.ztd, .zdr, .zft, .ttpf) ou texturas (.png, .dds)";
+                    dlg.Filter = "RAGE9 Stream & Texturas (*.ztd;*.zdr;*.zft;*.ttpf;*.zcd;*.zmt;*.png;*.dds)|*.ztd;*.zdr;*.zft;*.ttpf;*.zcd;*.zmt;*.png;*.dds|Todos (*.*)|*.*";
+                    dlg.Multiselect = true;
+                    dlg.CheckFileExists = true;
+                    if (dlg.ShowDialog(_ownerForm) != DialogResult.OK)
+                        return new Dictionary<string, object> { { "cancelled", true } };
+
+                    string packName = LauncherService.GetStr(payload, "packName", "");
+                    if (string.IsNullOrWhiteSpace(packName))
+                        packName = Path.GetFileNameWithoutExtension(dlg.FileNames[0]);
+                    var res = _svc.StreamMods.ImportStreamFiles(packName, dlg.FileNames);
+                    res["cancelled"] = false;
+                    return res;
+                }
+            }
+
             throw new ArgumentException("Operação UI desconhecida.");
         }
 
@@ -369,6 +397,28 @@ namespace MenyooInstantLauncher
                     return _svc.DeleteProfile(LauncherService.GetStr(payload, "id", ""));
                 case "ui.preferences.save":
                     return new Dictionary<string, object> { { "uiPrefs", _svc.SaveUiPrefs(LauncherService.GetDict(payload, "uiPrefs")) } };
+                case "stream.list":
+                    return _svc.StreamMods.GetOverview();
+                case "stream.toggle":
+                    return _svc.StreamMods.TogglePack(
+                        LauncherService.GetStr(payload, "slug", ""),
+                        LauncherService.GetBool(payload, "enable", true));
+                case "stream.delete":
+                    return _svc.StreamMods.DeletePack(
+                        LauncherService.GetStr(payload, "slug", ""),
+                        LauncherService.GetBool(payload, "enabled", true));
+                case "stream.createJersey":
+                    return _svc.StreamMods.CreateFootballJerseyPack(payload);
+                case "stream.openFolder":
+                    _svc.StreamMods.OpenPackFolder(
+                        LauncherService.GetStr(payload, "slug", ""),
+                        LauncherService.GetBool(payload, "enabled", true));
+                    return new Dictionary<string, object> { { "opened", true } };
+                case "stream.openTtpf":
+                    _svc.StreamMods.LaunchTtpfStudio();
+                    return new Dictionary<string, object> { { "opened", true } };
+                case "stream.syncNow":
+                    return _svc.SyncStreamToActiveRuntime();
                 default:
                     throw new UnauthorizedAccessException("Operação não autorizada: " + type);
             }

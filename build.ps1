@@ -37,6 +37,7 @@ $wvWinForms = Join-Path $resolvedWv "Microsoft.Web.WebView2.WinForms.dll"
 $sources = @(
     (Join-Path $root "src\Menyoo_Instant_Launcher.cs"),
     (Join-Path $root "src\Services\LauncherService.cs"),
+    (Join-Path $root "src\Services\StreamModsService.cs"),
     (Join-Path $root "src\UI\Bridge\BridgeRouter.cs"),
     (Join-Path $root "src\UI\Host\WebViewHostForm.cs")
 )

@@ -296,6 +296,24 @@ namespace MenyooInstantLauncher
                 svc.SaveLauncherIni();
                 string iniOut = File.ReadAllText(Path.Combine(tempRoot, "launcher.ini"), Encoding.UTF8);
                 check("Config.LauncherIniSchema2", iniOut.Contains("schema=2") && iniOut.Contains("mod_menu="), iniOut);
+
+                // 11. StreamMods Football Jersey Studio + VFS toggle + traversal guard + safe delete
+                string r11a = router.HandleSyncForTest(trusted,
+                    "{\"v\":1,\"id\":\"11a\",\"type\":\"stream.createJersey\",\"payload\":{\"clubId\":\"gremio-tricolor\",\"clubName\":\"Gremio Tricolor\",\"pattern\":\"stripes_v\",\"colorPrimary\":\"#0D80BF\",\"colorSecondary\":\"#10141A\",\"colorTrim\":\"#F5F7FA\",\"playerName\":\"JASON\",\"playerNumber\":\"10\",\"badgeText\":\"GFPA\",\"sponsorText\":\"IMORTAL\",\"character\":\"Jason\",\"resolution\":1024}}");
+                string jDir = Path.Combine(tempRoot, "mods", "stream", "gremio-tricolor_jason_10");
+                string jPng = Path.Combine(jDir, "jersey_1024.png");
+                string jDds = Path.Combine(jDir, "jersey_1024.dds");
+                bool pngOk = File.Exists(jPng) && File.ReadAllBytes(jPng).Length > 1024 && File.ReadAllBytes(jPng)[0] == 0x89 && File.ReadAllBytes(jPng)[1] == 0x50;
+                bool ddsOk = File.Exists(jDds) && File.ReadAllBytes(jDds).Length == 128 + 1024 * 1024 * 4 && File.ReadAllBytes(jDds)[0] == 'D' && File.ReadAllBytes(jDds)[1] == 'D' && File.ReadAllBytes(jDds)[2] == 'S';
+                string r11b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11b\",\"type\":\"stream.toggle\",\"payload\":{\"slug\":\"gremio-tricolor_jason_10\",\"enable\":false}}");
+                bool movedDisabled = !Directory.Exists(jDir) && Directory.Exists(Path.Combine(tempRoot, "mods", "stream_disabled", "gremio-tricolor_jason_10"));
+                string r11c = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11c\",\"type\":\"stream.delete\",\"payload\":{\"slug\":\"../data\",\"enabled\":true}}");
+                string r11d = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11d\",\"type\":\"stream.delete\",\"payload\":{\"slug\":\"gremio-tricolor_jason_10\",\"enabled\":false}}");
+                bool deletedOk = !Directory.Exists(Path.Combine(tempRoot, "mods", "stream_disabled", "gremio-tricolor_jason_10"));
+                check("StreamMods.CreateJerseyToggleAndGuard",
+                    r11a.Contains("\"ok\":true") && pngOk && ddsOk && r11b.Contains("\"ok\":true") && movedDisabled &&
+                    r11c.Contains("\"UNAUTHORIZED\"") && r11d.Contains("\"ok\":true") && deletedOk,
+                    "png=" + pngOk + " dds=" + ddsOk + " moved=" + movedDisabled + " r11c=" + r11c + " del=" + deletedOk);
             }
             catch (Exception ex)
             {

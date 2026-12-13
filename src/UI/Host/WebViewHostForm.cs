@@ -245,6 +245,15 @@ namespace MenyooInstantLauncher
                     {
                         await _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs);
                     }
+                    if (p == "mods")
+                    {
+                        await _webView.CoreWebView2.ExecuteScriptAsync("var c=document.getElementById('jerseyPreviewCanvas'); if(c) c.scrollIntoView({block:'start'});");
+                        await Task.Delay(350);
+                        using (var fs2 = new FileStream(Path.Combine(outDir, "04b-mods-studio.png"), FileMode.Create, FileAccess.Write, FileShare.None))
+                        {
+                            await _webView.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, fs2);
+                        }
+                    }
                 }
 
                 // Appearance drawer screenshot

@@ -96,6 +96,19 @@
     { label: '中文 (CN)', value: 'zh-CN' }
   ];
 
+  var FOOTBALL_CLUB_PRESETS = [
+    { id: 'gremio-tricolor', name: 'Grêmio Tricolor 2026', pattern: 'stripes_v', colorPrimary: '#0D80BF', colorSecondary: '#10141A', colorTrim: '#F5F7FA', badgeText: 'GFPA', sponsorText: 'IMORTAL' },
+    { id: 'gremio-branca', name: 'Grêmio Branca (Reserva)', pattern: 'chest_band', colorPrimary: '#F5F7FA', colorSecondary: '#0D80BF', colorTrim: '#10141A', badgeText: 'GFPA', sponsorText: 'TRICOLOR' },
+    { id: 'gremio-black', name: 'Grêmio Black Edition', pattern: 'stripes_v', colorPrimary: '#11161F', colorSecondary: '#0A5E91', colorTrim: '#38BDF8', badgeText: 'GFPA', sponsorText: 'ARENA' },
+    { id: 'inter', name: 'Internacional (Colorado)', pattern: 'solid', colorPrimary: '#C8102E', colorSecondary: '#9E0B22', colorTrim: '#FFFFFF', badgeText: 'SCI', sponsorText: 'COLORADO' },
+    { id: 'flamengo', name: 'Flamengo Rubro-Negro', pattern: 'stripes_h', colorPrimary: '#C51624', colorSecondary: '#111114', colorTrim: '#F5F5F7', badgeText: 'CRF', sponsorText: 'MENGO' },
+    { id: 'corinthians', name: 'Corinthians Alvinegro', pattern: 'solid', colorPrimary: '#F5F7FA', colorSecondary: '#111418', colorTrim: '#111418', badgeText: 'SCCP', sponsorText: 'TIMAO' },
+    { id: 'palmeiras', name: 'Palmeiras Alviverde', pattern: 'solid', colorPrimary: '#006437', colorSecondary: '#004A28', colorTrim: '#F5F7FA', badgeText: 'SEP', sponsorText: 'VERDAO' },
+    { id: 'saopaulo', name: 'São Paulo Tricolor', pattern: 'chest_band', colorPrimary: '#F5F7FA', colorSecondary: '#C8102E', colorTrim: '#111418', badgeText: 'SPFC', sponsorText: 'SOBERANO' },
+    { id: 'brasil', name: 'Seleção Brasileira Canarinho', pattern: 'solid', colorPrimary: '#F7D117', colorSecondary: '#009C3B', colorTrim: '#002776', badgeText: 'BRA', sponsorText: 'BRASIL' },
+    { id: 'custom', name: 'Personalizado (Suas Cores)', pattern: 'sash', colorPrimary: '#0D80BF', colorSecondary: '#10141A', colorTrim: '#FF368F', badgeText: 'VICE', sponsorText: 'LEONIDA FC' }
+  ];
+
   var store = {
     page: 'inicio',
     loading: true,
@@ -135,7 +148,23 @@
     updateDownloading: false,
     updateProgress: { pct: 0, text: '' },
     radarItems: [],
-    radarLoading: false
+    radarLoading: false,
+    streamMods: null,
+    jerseyBusy: false,
+    jerseyForm: {
+      clubId: 'gremio-tricolor',
+      clubName: 'Grêmio Tricolor 2026',
+      pattern: 'stripes_v',
+      colorPrimary: '#0D80BF',
+      colorSecondary: '#10141A',
+      colorTrim: '#F5F7FA',
+      playerName: 'JASON',
+      playerNumber: '10',
+      badgeText: 'GFPA',
+      sponsorText: 'IMORTAL',
+      character: 'Jason',
+      resolution: 1024
+    }
   };
 
   function getVendorKey() {
@@ -384,6 +413,7 @@
     GRAPHICS_GROUPS: GRAPHICS_GROUPS,
     HOTKEYS: HOTKEYS,
     LANGUAGES: LANGUAGES,
+    FOOTBALL_CLUB_PRESETS: FOOTBALL_CLUB_PRESETS,
     store: store,
     getVendorKey: getVendorKey,
     getActiveRuntimeKey: getActiveRuntimeKey,

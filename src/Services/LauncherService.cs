@@ -61,6 +61,7 @@ namespace MenyooInstantLauncher
         private readonly string _marketEmpireSensorSrc;
         private readonly string _mediaRadioExe;
         private readonly string _iconsInstallerExe;
+        private readonly StreamModsService _streamMods;
 
         private HardwareInfo _hw;
         private Dictionary<string, object> _config;
@@ -120,6 +121,7 @@ namespace MenyooInstantLauncher
             _marketEmpireSensorSrc = Path.Combine(desktop, "MarketEmpire_Mod", "sensor", "MarketEmpireSensor.dll");
             _mediaRadioExe = Path.Combine(_rootDir, "MediaRadio", "MediaRadio_Companion.exe");
             _iconsInstallerExe = Path.Combine(_rootDir, "tools", "GTA_VI_Button_Icons_Installer.exe");
+            _streamMods = new StreamModsService(_rootDir);
 
             _hw = HardwareInfo.Detect();
             _config = BuildAutoConfig();
@@ -131,7 +133,18 @@ namespace MenyooInstantLauncher
 
         public string RootDir { get { return _rootDir; } }
         public HardwareInfo Hardware { get { return _hw; } }
+        public StreamModsService StreamMods { get { return _streamMods; } }
         public bool IsGameRunning { get { lock (_playLock) { return _gameProcess != null && !_gameProcess.HasExited; } } }
+
+        public Dictionary<string, object> SyncStreamToActiveRuntime()
+        {
+            bool d, n, l;
+            string rtExe = ResolveRuntimeExe(out d, out n, out l);
+            string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
+            var res = _streamMods.SyncStreamModsToRuntimeDir(rtDir);
+            EmitLog("[VISE VFS] " + GetStr(res, "message", "Sincronizado."));
+            return res;
+        }
 
         private static string DetectLarpExe(string downloadsDir, string[] folderCandidates, string bundledFallback)
         {
@@ -200,6 +213,7 @@ namespace MenyooInstantLauncher
                 { "uiPrefs", uiPrefs },
                 { "saves", new List<Dictionary<string, object>>() },
                 { "caches", InspectCachesQuick() },
+                { "streamMods", _streamMods.GetOverview() },
                 { "logs", logCopy }
             };
         }
@@ -1439,12 +1453,7 @@ namespace MenyooInstantLauncher
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
-                string viseDstCore = Path.Combine(runtimeDir, "vise_core.dll");
-                string viseSrcCore = Path.Combine(viseSrc, "vise_core.dll");
-                if (File.Exists(viseSrcCore) && !File.Exists(viseDstCore))
-                {
-                    try { File.Copy(viseSrcCore, viseDstCore, false); } catch { }
-                }
+                try { _streamMods.SyncStreamModsToRuntimeDir(runtimeDir); } catch { }
                 string plugDir = Path.Combine(runtimeDir, "plugins");
                 Directory.CreateDirectory(plugDir);
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), viseMenuOn);

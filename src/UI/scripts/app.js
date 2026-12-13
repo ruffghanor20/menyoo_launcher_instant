@@ -765,6 +765,9 @@
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
           '</div>' +
         '</article>' +
+
+        buildFootballStudioCardHtml() +
+        buildStreamManagerCardHtml() +
       '</div>';
 
     var modCards = root.querySelectorAll('[data-mod-index]');
@@ -781,6 +784,386 @@
     $('btnModMarket').onclick = function () { launchSuiteApp('market'); };
     $('btnModRadio').onclick = function () { launchSuiteApp('radio'); };
     $('btnModIcons').onclick = function () { launchSuiteApp('icons'); };
+    wireFootballAndStreamControls(root);
+  }
+
+  function buildFootballStudioCardHtml() {
+    var jf = st.jerseyForm;
+    var clubOpts = S.FOOTBALL_CLUB_PRESETS.map(function (c) {
+      return '<option value="' + esc(c.id) + '"' + (jf.clubId === c.id ? ' selected' : '') + '>' + esc(c.name) + '</option>';
+    }).join('');
+    var patOpts = [
+      { id: 'stripes_v', label: 'Listras Verticais (Tricolor)' },
+      { id: 'stripes_h', label: 'Listras Horizontais' },
+      { id: 'chest_band', label: 'Faixa Horizontal no Peito' },
+      { id: 'sash', label: 'Faixa Diagonal' },
+      { id: 'solid', label: 'Lisa com Detalhes' }
+    ].map(function (p) {
+      return '<option value="' + p.id + '"' + (jf.pattern === p.id ? ' selected' : '') + '>' + esc(p.label) + '</option>';
+    }).join('');
+
+    return '<article class="card span-12">' +
+      '<div class="card-head">' +
+        '<div><h2 class="card-title">' + I.get('palette') + ' Estúdio de Camisas de Futebol (Grêmio &amp; Outros Times)</h2>' +
+        '<div class="small muted">Gera textura 1024/2048px (PNG + DDS BGRA8) pronta para aplicar via TTPF Studio e carregar pelo VISE VFS em <code>mods/stream/</code> sem modificar os <code>.rpf</code> originais.</div></div>' +
+        '<span class="pill small ok">VISE VFS Studio</span>' +
+      '</div>' +
+      '<div class="grid-12 mt-12">' +
+        '<div class="span-4" style="display:flex;flex-direction:column;align-items:center;gap:10px">' +
+          '<canvas id="jerseyPreviewCanvas" width="248" height="248" style="width:248px;height:248px;border-radius:12px;border:1px solid var(--border);background:#080B14"></canvas>' +
+          '<div class="small muted" style="text-align:center">UV ao vivo: <b>Esquerda = Frente</b> · <b>Direita = Costas</b> · <b>Base = Mangas/Gola</b></div>' +
+        '</div>' +
+        '<div class="span-8" style="display:flex;flex-direction:column;gap:12px">' +
+          '<div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px">' +
+            '<div class="field"><label class="field-label" for="jfClub">Clube / Preset</label>' +
+              '<select class="select" id="jfClub">' + clubOpts + '</select></div>' +
+            '<div class="field"><label class="field-label" for="jfChar">Personagem</label>' +
+              '<select class="select" id="jfChar">' +
+                '<option value="Jason"' + (jf.character === 'Jason' ? ' selected' : '') + '>Jason</option>' +
+                '<option value="Lucia"' + (jf.character === 'Lucia' ? ' selected' : '') + '>Lucia</option>' +
+              '</select></div>' +
+            '<div class="field"><label class="field-label" for="jfRes">Resolução</label>' +
+              '<select class="select" id="jfRes">' +
+                '<option value="1024"' + (jf.resolution === 1024 ? ' selected' : '') + '>1024×1024</option>' +
+                '<option value="2048"' + (jf.resolution === 2048 ? ' selected' : '') + '>2048×2048</option>' +
+              '</select></div>' +
+          '</div>' +
+
+          '<div style="display:grid;grid-template-columns:2fr 76px 76px 76px;gap:12px">' +
+            '<div class="field"><label class="field-label" for="jfPattern">Estilo da Camisa</label>' +
+              '<select class="select" id="jfPattern">' + patOpts + '</select></div>' +
+            '<div class="field"><label class="field-label" for="jfC1">Cor 1</label>' +
+              '<input class="input" id="jfC1" type="color" value="' + esc(jf.colorPrimary) + '" style="height:36px;padding:2px 4px"></div>' +
+            '<div class="field"><label class="field-label" for="jfC2">Cor 2</label>' +
+              '<input class="input" id="jfC2" type="color" value="' + esc(jf.colorSecondary) + '" style="height:36px;padding:2px 4px"></div>' +
+            '<div class="field"><label class="field-label" for="jfC3">Detalhe</label>' +
+              '<input class="input" id="jfC3" type="color" value="' + esc(jf.colorTrim) + '" style="height:36px;padding:2px 4px"></div>' +
+          '</div>' +
+
+          '<div style="display:grid;grid-template-columns:1.6fr 0.8fr 1fr 1.6fr;gap:12px">' +
+            '<div class="field"><label class="field-label" for="jfPlayer">Nome nas Costas</label>' +
+              '<input class="input" id="jfPlayer" type="text" maxlength="14" value="' + esc(jf.playerName) + '" placeholder="JASON"></div>' +
+            '<div class="field"><label class="field-label" for="jfNumber">Número</label>' +
+              '<input class="input" id="jfNumber" type="text" maxlength="2" value="' + esc(jf.playerNumber) + '" placeholder="10"></div>' +
+            '<div class="field"><label class="field-label" for="jfBadge">Sigla Escudo</label>' +
+              '<input class="input" id="jfBadge" type="text" maxlength="5" value="' + esc(jf.badgeText) + '" placeholder="GFPA"></div>' +
+            '<div class="field"><label class="field-label" for="jfSponsor">Patrocinador</label>' +
+              '<input class="input" id="jfSponsor" type="text" maxlength="18" value="' + esc(jf.sponsorText) + '" placeholder="IMORTAL"></div>' +
+          '</div>' +
+
+          '<div class="row" style="margin-top:4px">' +
+            '<button class="btn primary" id="btnCreateJersey" type="button"' + (st.jerseyBusy ? ' disabled' : '') + '>' + I.get('sparkles') + (st.jerseyBusy ? ' Gerando Pack...' : ' Gerar Pack de Camisa (PNG + DDS)') + '</button>' +
+            '<button class="btn" id="btnStudioOpenTtpf" type="button"' + (!(st.streamMods && st.streamMods.hasTtpfStudio) ? ' disabled' : '') + '>' + I.get('external') + ' Abrir TTPF Studio</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function buildStreamManagerCardHtml() {
+    var sm = st.streamMods || { activeDir: 'mods\\stream', hasTtpfStudio: false, packs: [] };
+    var packs = sm.packs || [];
+    var cfg = st.config || {};
+    var viseActive = cfg.modMenu === 2 || cfg.modMenu === 3;
+
+    var rowsHtml = '';
+    if (!packs.length) {
+      rowsHtml = '<tr><td colspan="5" class="muted">Nenhum pack em <code>mods/stream/</code> ainda. Gere uma camisa do Grêmio acima ou importe arquivos <code>.ztd</code> / <code>.zdr</code> / <code>.zft</code>.</td></tr>';
+    } else {
+      for (var i = 0; i < packs.length; i++) {
+        var pk = packs[i];
+        var thumb = pk.previewDataUri
+          ? '<img src="' + pk.previewDataUri + '" alt="" style="width:42px;height:42px;border-radius:8px;border:1px solid var(--border);object-fit:cover;display:block">'
+          : '<div style="width:42px;height:42px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--text-secondary)">' + I.get('layers') + '</div>';
+        var vfsBadge = pk.readyForVfs
+          ? '<span class="pill small ok">' + I.get('check') + ' Pronto p/ VFS (' + pk.streamFiles + ' RAGE9)</span>'
+          : '<span class="pill small warn">' + I.get('alert') + ' Aguardando .ztd (' + pk.pngCount + ' PNG / ' + pk.ddsCount + ' DDS)</span>';
+        var stateBadge = pk.enabled
+          ? '<span class="pill small info">Ativo</span>'
+          : '<span class="pill small">Desativado</span>';
+
+        rowsHtml +=
+          '<tr>' +
+            '<td style="width:52px">' + thumb + '</td>' +
+            '<td><b>' + esc(pk.name) + '</b><div class="small muted mono">' + esc(pk.slug) + (pk.character ? (' · ' + esc(pk.character)) : '') + '</div></td>' +
+            '<td>' + vfsBadge + ' ' + stateBadge + '</td>' +
+            '<td class="small muted">' + formatBytes(pk.sizeBytes) + '</td>' +
+            '<td style="text-align:right;white-space:nowrap">' +
+              '<button class="btn sm" data-stream-toggle="' + esc(pk.slug) + '" data-stream-en="' + (pk.enabled ? '1' : '0') + '" type="button">' + (pk.enabled ? 'Desativar' : 'Ativar') + '</button> ' +
+              '<button class="btn sm" data-stream-open="' + esc(pk.slug) + '" data-stream-en="' + (pk.enabled ? '1' : '0') + '" type="button" title="Abrir pasta">' + I.get('folder') + '</button> ' +
+              '<button class="btn sm danger" data-stream-del="' + esc(pk.slug) + '" data-stream-en="' + (pk.enabled ? '1' : '0') + '" data-stream-name="' + esc(pk.name) + '" type="button" title="Excluir pack">' + I.get('trash') + '</button>' +
+            '</td>' +
+          '</tr>';
+      }
+    }
+
+    var viseNotice = !viseActive
+      ? '<div class="notice warn mt-12">' + I.get('alert') + '<div>Para o GTA VI carregar os arquivos de <code>mods/stream/</code> em tempo real, ative <b>Menyoo + VISE Scripts/VFS</b>. <button class="btn sm primary" id="btnEnableViseQuick" type="button" style="margin-left:8px">Ativar Menyoo + VISE VFS</button></div></div>'
+      : '';
+
+    return '<article class="card span-12">' +
+      '<div class="card-head">' +
+        '<div><h2 class="card-title">' + I.get('folder') + ' Gerenciador mods/stream/ (VISE VFS Layer 2)</h2>' +
+        '<div class="small muted mono">' + esc(sm.activeDir || 'mods\\stream') + ' · TTPF Studio: ' + (sm.hasTtpfStudio ? 'Instalado' : 'Não encontrado') + '</div></div>' +
+        '<div class="row">' +
+          '<button class="btn sm primary" id="btnStreamImport" type="button">' + I.get('download') + ' Importar .ztd / Textura</button>' +
+          '<button class="btn sm" id="btnStreamSync" type="button">' + I.get('refresh') + ' Sincronizar VFS</button>' +
+          '<button class="btn sm" id="btnStreamOpenRoot" type="button">' + I.get('folder') + ' Abrir Pasta</button>' +
+        '</div>' +
+      '</div>' +
+      viseNotice +
+      '<div class="mt-12" style="overflow-x:auto">' +
+        '<table class="table">' +
+          '<thead><tr><th></th><th>Pack / Camisa</th><th>Status VFS</th><th>Tamanho</th><th style="text-align:right">Ações</th></tr></thead>' +
+          '<tbody>' + rowsHtml + '</tbody>' +
+        '</table>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function drawJerseyPreviewCanvas(canvas, f) {
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var s = canvas.width;
+    var sc = s / 1024;
+    var c1 = f.colorPrimary || '#0D80BF';
+    var c2 = f.colorSecondary || '#10141A';
+    var c3 = f.colorTrim || '#F5F7FA';
+
+    ctx.fillStyle = c1;
+    ctx.fillRect(0, 0, s, s);
+
+    if (f.pattern === 'stripes_v') {
+      var sw = 64 * sc;
+      var pw = Math.max(1.5, 9 * sc);
+      for (var x = 0; x < s; x += sw * 2) {
+        ctx.fillStyle = c2;
+        ctx.fillRect(x + sw, 0, sw, 820 * sc);
+        ctx.fillStyle = c3;
+        ctx.fillRect(x + sw - pw / 2, 0, pw, 820 * sc);
+        ctx.fillRect(x + sw * 2 - pw / 2, 0, pw, 820 * sc);
+      }
+    } else if (f.pattern === 'stripes_h') {
+      var sh = 88 * sc;
+      ctx.fillStyle = c2;
+      for (var y = 0; y < 820 * sc; y += sh * 2) {
+        ctx.fillRect(0, y + sh, s, sh);
+      }
+    } else if (f.pattern === 'chest_band') {
+      ctx.fillStyle = c2;
+      ctx.fillRect(0, 260 * sc, s, 120 * sc);
+      ctx.fillStyle = c3;
+      ctx.fillRect(0, 380 * sc, s, 32 * sc);
+      ctx.fillStyle = c1;
+      ctx.fillRect(0, 228 * sc, s, 32 * sc);
+    } else if (f.pattern === 'sash') {
+      ctx.fillStyle = c2;
+      ctx.beginPath();
+      ctx.moveTo(0, 80 * sc); ctx.lineTo(140 * sc, 0); ctx.lineTo(512 * sc, 640 * sc); ctx.lineTo(370 * sc, 780 * sc);
+      ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(512 * sc, 80 * sc); ctx.lineTo(652 * sc, 0); ctx.lineTo(1024 * sc, 640 * sc); ctx.lineTo(882 * sc, 780 * sc);
+      ctx.closePath(); ctx.fill();
+    }
+
+    // Sleeves & collar zone
+    ctx.fillStyle = c2;
+    ctx.fillRect(0, 820 * sc, s, 204 * sc);
+    ctx.fillStyle = c3;
+    ctx.fillRect(0, 820 * sc, s, 22 * sc);
+    ctx.fillStyle = c1;
+    ctx.fillRect(0, 982 * sc, s, 42 * sc);
+
+    // Collars
+    ctx.strokeStyle = c3;
+    ctx.lineWidth = Math.max(2, 18 * sc);
+    ctx.beginPath(); ctx.arc(256 * sc, 6 * sc, 80 * sc, 0, Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.arc(768 * sc, 6 * sc, 80 * sc, 0, Math.PI); ctx.stroke();
+
+    // Crest on front left chest
+    var cx = 336 * sc, cy = 210 * sc, r = 56 * sc;
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.85, cy - r * 0.85);
+    ctx.lineTo(cx + r * 0.85, cy - r * 0.85);
+    ctx.lineTo(cx + r * 0.85, cy + r * 0.15);
+    ctx.lineTo(cx, cy + r * 1.05);
+    ctx.lineTo(cx - r * 0.85, cy + r * 0.15);
+    ctx.closePath();
+    ctx.fillStyle = c1; ctx.fill();
+    ctx.fillStyle = c2; ctx.fillRect(cx - r * 0.8, cy - r * 0.22, r * 1.6, r * 0.44);
+    ctx.strokeStyle = c3; ctx.lineWidth = Math.max(1.5, r * 0.12); ctx.stroke();
+
+    // 3 gold stars
+    ctx.fillStyle = '#FFD740';
+    var sy = cy - r * 1.12, sr = Math.max(1.4, r * 0.12);
+    [-0.36, 0, 0.36].forEach(function (dx, idx) {
+      ctx.beginPath();
+      ctx.arc(cx + r * dx, idx === 1 ? sy - sr * 0.4 : sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 ' + Math.max(6, Math.round(r * 0.36)) + 'px Segoe UI, sans-serif';
+    ctx.fillText((f.badgeText || '').toUpperCase().slice(0, 5), cx, cy);
+
+    // Sponsor banner
+    if (f.sponsorText) {
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.62)';
+      ctx.fillRect(64 * sc, 348 * sc, 384 * sc, 78 * sc);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 ' + Math.max(8, Math.round(34 * sc)) + 'px Segoe UI, sans-serif';
+      ctx.fillText(f.sponsorText.toUpperCase().slice(0, 18), 256 * sc, 387 * sc);
+    }
+
+    // Back panel + Name + Number
+    ctx.fillStyle = 'rgba(16, 20, 26, 0.68)';
+    ctx.fillRect(572 * sc, 168 * sc, 392 * sc, 456 * sc);
+    if (f.playerName) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 ' + Math.max(9, Math.round(48 * sc)) + 'px Segoe UI, sans-serif';
+      ctx.fillText(f.playerName.toUpperCase().slice(0, 14), 768 * sc, 223 * sc);
+    }
+    if (f.playerNumber) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 ' + Math.max(22, Math.round(230 * sc)) + 'px Segoe UI, sans-serif';
+      ctx.fillText(String(f.playerNumber).slice(0, 2), 768 * sc, 430 * sc);
+    }
+
+    // Seam divider
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(512 * sc, 0); ctx.lineTo(512 * sc, 820 * sc); ctx.stroke();
+  }
+
+  function wireFootballAndStreamControls(root) {
+    var jf = st.jerseyForm;
+    var canvas = $('jerseyPreviewCanvas');
+    drawJerseyPreviewCanvas(canvas, jf);
+
+    var redraw = function () { drawJerseyPreviewCanvas($('jerseyPreviewCanvas'), st.jerseyForm); };
+
+    $('jfClub').onchange = function () {
+      var id = this.value;
+      for (var i = 0; i < S.FOOTBALL_CLUB_PRESETS.length; i++) {
+        var c = S.FOOTBALL_CLUB_PRESETS[i];
+        if (c.id === id) {
+          jf.clubId = c.id;
+          jf.clubName = c.name;
+          jf.pattern = c.pattern;
+          jf.colorPrimary = c.colorPrimary;
+          jf.colorSecondary = c.colorSecondary;
+          jf.colorTrim = c.colorTrim;
+          jf.badgeText = c.badgeText;
+          jf.sponsorText = c.sponsorText;
+          break;
+        }
+      }
+      renderMods();
+    };
+    $('jfChar').onchange = function () { jf.character = this.value; };
+    $('jfRes').onchange = function () { jf.resolution = parseInt(this.value, 10) || 1024; };
+    $('jfPattern').onchange = function () { jf.pattern = this.value; redraw(); };
+    $('jfC1').oninput = function () { jf.colorPrimary = this.value; redraw(); };
+    $('jfC2').oninput = function () { jf.colorSecondary = this.value; redraw(); };
+    $('jfC3').oninput = function () { jf.colorTrim = this.value; redraw(); };
+    $('jfPlayer').oninput = function () { jf.playerName = this.value; redraw(); };
+    $('jfNumber').oninput = function () { jf.playerNumber = this.value; redraw(); };
+    $('jfBadge').oninput = function () { jf.badgeText = this.value; redraw(); };
+    $('jfSponsor').oninput = function () { jf.sponsorText = this.value; redraw(); };
+
+    $('btnCreateJersey').onclick = function () {
+      st.jerseyBusy = true;
+      renderMods();
+      B.call('stream.createJersey', st.jerseyForm, 25000).then(function (res) {
+        st.jerseyBusy = false;
+        if (res && res.overview) st.streamMods = res.overview;
+        renderMods();
+        toast('Pack "' + (res && res.slug ? res.slug : 'camisa') + '" criado em mods/stream/ (PNG + DDS)!', 'ok');
+      }).catch(function (err) {
+        st.jerseyBusy = false;
+        renderMods();
+        showErr(err);
+      });
+    };
+
+    $('btnStudioOpenTtpf').onclick = function () {
+      B.call('stream.openTtpf', {}).then(function () {
+        toast('TTPF Studio aberto. Selecione uma camiseta e clique em Replace Texture.', 'info');
+      }).catch(showErr);
+    };
+
+    var btnQuickVise = $('btnEnableViseQuick');
+    if (btnQuickVise) {
+      btnQuickVise.onclick = function () {
+        st.config.modMenu = 3;
+        saveLauncherConfig();
+      };
+    }
+
+    $('btnStreamImport').onclick = function () {
+      B.call('stream.import', {}, 120000).then(function (res) {
+        if (!res || res.cancelled) return;
+        if (res.overview) st.streamMods = res.overview;
+        renderMods();
+        toast('Importados ' + (res.copied || 0) + ' arquivo(s) para mods/stream/' + (res.slug || '') + '.', 'ok');
+      }).catch(showErr);
+    };
+
+    $('btnStreamSync').onclick = function () {
+      B.call('stream.syncNow', {}, 20000).then(function (res) {
+        toast('VISE VFS sincronizado (' + (res && res.copied ? res.copied : 0) + ' arq.) em ' + (res && res.targetDir ? res.targetDir : 'mods/stream') + '.', 'ok');
+      }).catch(showErr);
+    };
+
+    $('btnStreamOpenRoot').onclick = function () {
+      B.call('stream.openFolder', { slug: '', enabled: true }).catch(showErr);
+    };
+
+    var togBtns = root.querySelectorAll('[data-stream-toggle]');
+    for (var ti = 0; ti < togBtns.length; ti++) {
+      togBtns[ti].onclick = function () {
+        var slug = this.getAttribute('data-stream-toggle');
+        var curEn = this.getAttribute('data-stream-en') === '1';
+        B.call('stream.toggle', { slug: slug, enable: !curEn }).then(function (ov) {
+          st.streamMods = ov;
+          renderMods();
+          toast('Pack "' + slug + '" ' + (!curEn ? 'ativado' : 'desativado') + '.', 'ok');
+        }).catch(showErr);
+      };
+    }
+
+    var openBtns = root.querySelectorAll('[data-stream-open]');
+    for (var oi = 0; oi < openBtns.length; oi++) {
+      openBtns[oi].onclick = function () {
+        var slug = this.getAttribute('data-stream-open');
+        var en = this.getAttribute('data-stream-en') === '1';
+        B.call('stream.openFolder', { slug: slug, enabled: en }).catch(showErr);
+      };
+    }
+
+    var delBtns = root.querySelectorAll('[data-stream-del]');
+    for (var di = 0; di < delBtns.length; di++) {
+      delBtns[di].onclick = function () {
+        var slug = this.getAttribute('data-stream-del');
+        var en = this.getAttribute('data-stream-en') === '1';
+        var nm = this.getAttribute('data-stream-name') || slug;
+        showConfirm({
+          title: 'Excluir pack de stream?',
+          message: 'Remover permanentemente a pasta "' + nm + '" de ' + (en ? 'mods/stream/' : 'mods/stream_disabled/') + '? Arquivos originais do jogo não são afetados.',
+          confirmText: 'Excluir Pack',
+          danger: true,
+          onConfirm: function () {
+            B.call('stream.delete', { slug: slug, enabled: en }).then(function (ov) {
+              st.streamMods = ov;
+              renderMods();
+              toast('Pack "' + slug + '" removido.', 'info');
+            }).catch(showErr);
+          }
+        });
+      };
+    }
   }
 
   /* =========================================================================
@@ -1509,6 +1892,7 @@
       st.saves = data.saves || [];
       st.caches = data.caches || null;
       st.logs = data.logs || [];
+      st.streamMods = data.streamMods || null;
 
       applyUiPrefs(false);
       global.__viceBootstrapped = true;

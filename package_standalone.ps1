@@ -51,8 +51,8 @@ try {
 
     # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves or user INI)
     Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\")
-    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @()
-    Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @()
+    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @("stream\", "stream_disabled\")
+    Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @("ttpf-studio\")
     Add-ZipDir (Join-Path $SourceRoot "MediaRadio") "MediaRadio" @()
 
     # Always embed fresh Vice Neon 2.0 UI assets directly from repo src\UI\
