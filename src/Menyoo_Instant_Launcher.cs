@@ -4,9 +4,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -14,6 +16,10 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
+        public const string AppVersion = "2.4.0";
+        public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
+        public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
+
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
@@ -24,12 +30,15 @@ namespace MenyooInstantLauncher
         private static void Main(string[] args)
         {
             try { SetProcessDPIAware(); } catch { }
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls; } catch { }
 
             // Headless hardware probe for automated verification (`--probe`)
             if (args != null && args.Length > 0 && args[0] == "--probe")
             {
                 AttachConsole(-1);
                 var hw = HardwareInfo.Detect();
+                Console.WriteLine("Version=" + AppVersion);
+                Console.WriteLine("Repo=" + GitHubRepo);
                 Console.WriteLine("GPU=" + hw.GpuName);
                 Console.WriteLine("Vendor=" + hw.VendorTag + " (0x" + hw.VendorId.ToString("X4") + ")");
                 Console.WriteLine("Arch=" + hw.GpuArch);
@@ -39,13 +48,217 @@ namespace MenyooInstantLauncher
                 Console.WriteLine("CPU_Threads=" + hw.CpuThreads);
                 Console.WriteLine("MultiGPU=" + hw.IsHybridMultiGpu);
                 Console.WriteLine("TDR_Delay=" + hw.TdrDelay);
+                Console.WriteLine("HAGS=" + hw.HagsEnabled);
                 Console.WriteLine("Recommendation=" + hw.RecommendSummary());
+                return;
+            }
+
+            // Headless GitHub release check for automated verification (`--check-update`)
+            if (args != null && args.Length > 0 && args[0] == "--check-update")
+            {
+                AttachConsole(-1);
+                var rel = GitHubUpdater.FetchLatestRelease(GitHubRepo);
+                Console.WriteLine("Current=" + AppVersion);
+                if (rel == null || !rel.Success)
+                {
+                    Console.WriteLine("Status=ERROR");
+                    Console.WriteLine("Error=" + (rel != null ? rel.Error : "unknown"));
+                    Environment.ExitCode = 1;
+                    return;
+                }
+                bool newer = GitHubUpdater.IsNewerVersion(rel.TagName, AppVersion);
+                Console.WriteLine("Status=OK");
+                Console.WriteLine("Latest=" + rel.TagName);
+                Console.WriteLine("UpdateAvailable=" + newer);
+                Console.WriteLine("ReleaseUrl=" + rel.HtmlUrl);
+                Console.WriteLine("ExeAssetUrl=" + (rel.ExeDownloadUrl ?? ""));
                 return;
             }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new LauncherForm());
+        }
+    }
+
+    internal sealed class GitHubReleaseInfo
+    {
+        public bool Success;
+        public string TagName = "";
+        public string Title = "";
+        public string HtmlUrl = "";
+        public string PublishedAt = "";
+        public string Body = "";
+        public string ExeDownloadUrl = "";
+        public string Error = "";
+    }
+
+    internal static class GitHubUpdater
+    {
+        private static string ExtractJsonString(string json, string key)
+        {
+            var m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (!m.Success) return "";
+            string raw = m.Groups[1].Value;
+            return raw.Replace("\\r\\n", Environment.NewLine)
+                      .Replace("\\n", Environment.NewLine)
+                      .Replace("\\\"", "\"")
+                      .Replace("\\\\", "\\")
+                      .Replace("\\/", "/");
+        }
+
+        public static GitHubReleaseInfo FetchLatestRelease(string repo)
+        {
+            var res = new GitHubReleaseInfo();
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                using (var wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                    wc.Headers.Add("Accept", "application/vnd.github+json");
+                    string url = "https://api.github.com/repos/" + repo + "/releases/latest";
+                    string json = wc.DownloadString(url);
+
+                    res.TagName = ExtractJsonString(json, "tag_name");
+                    res.Title = ExtractJsonString(json, "name");
+                    res.HtmlUrl = ExtractJsonString(json, "html_url");
+                    res.PublishedAt = ExtractJsonString(json, "published_at");
+                    res.Body = ExtractJsonString(json, "body");
+
+                    // Find direct Menyoo_Instant_Launcher.exe asset URL if published
+                    var am = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*Menyoo_Instant_Launcher[^\"]*\\.exe)\"", RegexOptions.IgnoreCase);
+                    if (am.Success)
+                    {
+                        res.ExeDownloadUrl = am.Groups[1].Value.Replace("\\/", "/");
+                    }
+                    res.Success = !string.IsNullOrEmpty(res.TagName);
+                    if (!res.Success) res.Error = "Release vazia ou tag ausente.";
+                }
+            }
+            catch (Exception ex)
+            {
+                res.Success = false;
+                res.Error = ex.Message;
+            }
+            return res;
+        }
+
+        public static string FetchGiteaLatestTag(string apiUrl)
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                using (var wc = new WebClient())
+                {
+                    wc.Encoding = Encoding.UTF8;
+                    wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                    string json = wc.DownloadString(apiUrl);
+                    return ExtractJsonString(json, "tag_name");
+                }
+            }
+            catch { return ""; }
+        }
+
+        public static int[] ParseSemVer(string raw)
+        {
+            var nums = new[] { 0, 0, 0 };
+            if (string.IsNullOrEmpty(raw)) return nums;
+            var m = Regex.Match(raw, @"(\d+)(?:\.(\d+))?(?:\.(\d+))?");
+            if (!m.Success) return nums;
+            int.TryParse(m.Groups[1].Value, out nums[0]);
+            if (m.Groups[2].Success) int.TryParse(m.Groups[2].Value, out nums[1]);
+            if (m.Groups[3].Success) int.TryParse(m.Groups[3].Value, out nums[2]);
+            return nums;
+        }
+
+        public static bool IsNewerVersion(string remoteTag, string localVersion)
+        {
+            int[] r = ParseSemVer(remoteTag);
+            int[] l = ParseSemVer(localVersion);
+            for (int i = 0; i < 3; i++)
+            {
+                if (r[i] > l[i]) return true;
+                if (r[i] < l[i]) return false;
+            }
+            return false;
+        }
+    }
+
+    internal static class SettingsIniStore
+    {
+        public static Dictionary<string, string> Load(string path)
+        {
+            var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(path)) return dict;
+            try
+            {
+                foreach (string rawLine in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    string line = rawLine.Trim();
+                    if (line.Length == 0 || line.StartsWith(";") || line.StartsWith("#") || line.StartsWith("[")) continue;
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string k = line.Substring(0, eq).Trim();
+                    string v = line.Substring(eq + 1).Trim();
+                    dict[k] = v;
+                }
+            }
+            catch { }
+            return dict;
+        }
+
+        public static void SaveMerging(string path, Dictionary<string, string> updates, Dictionary<string, string> sectionMap)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            var lines = File.Exists(path)
+                ? new List<string>(File.ReadAllLines(path, Encoding.UTF8))
+                : new List<string> { "; Managed by Menyoo Instant Launcher & F10 overlay", "[picture]", "[untested]" };
+
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string trimmed = lines[i].Trim();
+                if (trimmed.Length == 0 || trimmed.StartsWith(";") || trimmed.StartsWith("#") || trimmed.StartsWith("[")) continue;
+                int eq = trimmed.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = trimmed.Substring(0, eq).Trim();
+                string newVal;
+                if (updates.TryGetValue(key, out newVal))
+                {
+                    lines[i] = key + " = " + newVal;
+                    written.Add(key);
+                }
+            }
+
+            // Append any keys that did not exist yet into their matching section
+            foreach (var kv in updates)
+            {
+                if (written.Contains(kv.Key)) continue;
+                string targetSec = sectionMap.ContainsKey(kv.Key) ? sectionMap[kv.Key] : "[picture]";
+                int secIdx = -1;
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    if (lines[i].Trim().Equals(targetSec, StringComparison.OrdinalIgnoreCase))
+                    {
+                        secIdx = i;
+                        break;
+                    }
+                }
+                if (secIdx >= 0)
+                {
+                    lines.Insert(secIdx + 1, kv.Key + " = " + kv.Value);
+                }
+                else
+                {
+                    lines.Add("");
+                    lines.Add(targetSec);
+                    lines.Add(kv.Key + " = " + kv.Value);
+                }
+            }
+
+            File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
         }
     }
 
@@ -65,6 +278,7 @@ namespace MenyooInstantLauncher
         public bool IsAmdRdna4;
         public bool IsHybridMultiGpu;
         public int TdrDelay = -1;
+        public bool HagsEnabled;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct DXGI_ADAPTER_DESC1
@@ -245,6 +459,7 @@ namespace MenyooInstantLauncher
         public void RefreshTdr()
         {
             TdrDelay = -1;
+            HagsEnabled = false;
             try
             {
                 using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers"))
@@ -253,6 +468,8 @@ namespace MenyooInstantLauncher
                     {
                         object val = key.GetValue("TdrDelay");
                         if (val != null) TdrDelay = Convert.ToInt32(val);
+                        object hags = key.GetValue("HwSchMode");
+                        if (hags != null) HagsEnabled = Convert.ToInt32(hags) == 2;
                     }
                 }
             }
@@ -266,7 +483,8 @@ namespace MenyooInstantLauncher
 
         public int RecommendPreloadThreads()
         {
-            if (CpuThreads >= 16) return 4;
+            if (CpuThreads >= 16) return 6;
+            if (CpuThreads >= 12) return 4;
             return 2;
         }
 
@@ -286,24 +504,47 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner NVIDIA (Zero Preload) + DLSS | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.0 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("Nextena AMD RDNA 4 (Zero Preload) + FSR 4 | {0} | 8ms PSO", console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("Nextena AMD {0} (Zero Preload) + Wave32 + FSR 3 | {1} | 8ms PSO", GpuArch, console);
-            return string.Format("Nextena Padrao (Zero Preload) | {0} | 8ms PSO", console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 ({0}) | {1} | FSR 3", GpuArch, console);
+            return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
 
     internal sealed class LauncherForm : Form
     {
+        // Runtime ComboBox indices
+        private const int RT_AUTO = 0;
+        private const int RT_NEXTENA = 1;
+        private const int RT_DARNER = 2;
+        private const int RT_LARPCITY = 3;
+        private const int RT_LARP_AMD = 4;
+        private const int RT_VODKA = 5;
+        private const int RT_CUSTOM = 6;
+
+        // Unified Mod Menu selector indices (zero overlay overlap by design)
+        private const int MOD_MENYOO_ONLY = 0;
+        private const int MOD_KEROSENE_ONLY = 1;
+        private const int MOD_VISE_ONLY = 2;
+        private const int MOD_MENYOO_PLUS_VISE_SCRIPTS = 3;
+        private const int MOD_NONE = 4;
+
         private readonly string _rootDir;
         private readonly string _binDir;
         private readonly string _nextenaExe;
         private readonly string _darnerExe;
+        private readonly string _larpCityExe;
+        private readonly string _larpAmdExe;
+        private readonly string _vodkaExe;
         private readonly string _menyooConfigPath;
         private readonly string _gameDirFile;
         private readonly string _launcherIniPath;
+        private readonly string _marketEmpireExe;
+        private readonly string _marketEmpireSensorSrc;
+        private readonly string _mediaRadioExe;
+        private readonly string _iconsInstallerExe;
 
         private readonly HardwareInfo _hw;
 
@@ -315,6 +556,7 @@ namespace MenyooInstantLauncher
         private ComboBox _cmbRuntime;
         private TextBox _txtCustomRuntime;
         private Button _btnBrowseRuntime;
+        private Label _lblRtHint;
         private ComboBox _cmbConsole;
         private ComboBox _cmbDisplay;
         private ComboBox _cmbPsoBudget;
@@ -323,9 +565,14 @@ namespace MenyooInstantLauncher
         private CheckBox _chkSkipIntro;
         private CheckBox _chkAmdWave32;
         private CheckBox _chkRayTracing;
-        private CheckBox _chkMenyoo;
+        private ComboBox _cmbModMenu;
+        private Label _lblModHint;
         private ComboBox _cmbLanguage;
         private ComboBox _cmbHotkey;
+        private Label _lblLeonidaMods;
+        private Button _btnMarketEmpire;
+        private Button _btnMediaRadio;
+        private Button _btnIconsMod;
         private Label _lblShortcuts;
         private TextBox _txtLog;
         private Button _btnPlay;
@@ -336,6 +583,25 @@ namespace MenyooInstantLauncher
         private Button _btnImportSave;
         private Button _btnLogs;
         private Button _btnClearCache;
+
+        // v2.4 Tabbed UI, Header Update Pill, Advanced Graphics & GitHub Auto-Updater
+        private Button _btnHeaderUpdate;
+        private Button[] _navButtons;
+        private Panel[] _tabPanels;
+        private int _activeTab;
+        private readonly Dictionary<string, ComboBox> _gfxCombos = new Dictionary<string, ComboBox>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _gfxSections = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private Label _lblGfxStatus;
+        private Label _lblUpdStatus;
+        private TextBox _txtUpdNotes;
+        private Button _btnUpdCheck;
+        private Button _btnUpdDownload;
+        private Button _btnUpdOpenGitHub;
+        private Button _btnRadarCheck;
+        private TextBox _txtRadarLog;
+        private GitHubReleaseInfo _latestRelease;
+        private bool _checkingUpdate;
+        private bool _checkingRadar;
 
         private Process _gameProcess;
         private StreamWriter _logWriter;
@@ -352,23 +618,27 @@ namespace MenyooInstantLauncher
         private static readonly Color AccentPink = Color.FromArgb(16, 185, 129);   // Primary Instant-Start Emerald
         private static readonly Color AccentCyan = Color.FromArgb(0, 212, 255);
         private static readonly Color AccentGreen = Color.FromArgb(52, 232, 158);
+        private static readonly Color AccentPurple = Color.FromArgb(148, 108, 255);
         private static readonly Color StatusAmber = Color.FromArgb(255, 185, 70);
 
         private static readonly Tuple<string, string>[] HotkeyItems =
         {
             Tuple.Create("F8 (Recomendado)", "119"),
+            Tuple.Create("F7 (Padrao v3.4.5)", "118"),
             Tuple.Create("F4", "115"),
             Tuple.Create("F9", "120"),
-            Tuple.Create("Insert", "45"),
-            Tuple.Create("F7", "118")
+            Tuple.Create("Insert", "45")
         };
 
         private static readonly Tuple<string, string>[] LanguageItems =
         {
             Tuple.Create("Portugues (BR)", "pt-BR"),
-            Tuple.Create("English", "en"),
+            Tuple.Create("English (US)", "en-US"),
             Tuple.Create("Espanol", "es-ES"),
-            Tuple.Create("Francais", "fr-FR")
+            Tuple.Create("Francais", "fr-FR"),
+            Tuple.Create("Italiano", "it-IT"),
+            Tuple.Create("Turkce", "tr-TR"),
+            Tuple.Create("Chinese (CN)", "zh-CN")
         };
 
         public LauncherForm()
@@ -377,25 +647,68 @@ namespace MenyooInstantLauncher
             _binDir = Path.Combine(_rootDir, "bin");
             _nextenaExe = Path.Combine(_binDir, "nextena_victory.exe");
             _darnerExe = Path.Combine(_binDir, "darner.exe");
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string downloads = Path.Combine(userProfile, "Downloads");
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+
+            _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" });
+            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" });
+            _vodkaExe = DetectVodkaExe(downloads, desktop);
+
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
             _launcherIniPath = Path.Combine(_rootDir, "launcher.ini");
+
+            _marketEmpireExe = Path.Combine(desktop, "MarketEmpire_Mod", "MarketEmpire.exe");
+            _marketEmpireSensorSrc = Path.Combine(desktop, "MarketEmpire_Mod", "sensor", "MarketEmpireSensor.dll");
+            _mediaRadioExe = Path.Combine(_rootDir, "MediaRadio", "MediaRadio_Companion.exe");
+            _iconsInstallerExe = Path.Combine(_rootDir, "tools", "GTA_VI_Button_Icons_Installer.exe");
 
             _hw = HardwareInfo.Detect();
             InitializeUi();
             ApplyAutoConfig(false);
             LoadSettings();
+            LoadAdvancedGraphicsFromIni();
             UpdateRuntimeUi();
             UpdateGameDirStatus();
+            UpdateLeonidaModsStatus();
             UpdateShortcutText();
+            Shown += (s, e) => CheckLauncherUpdateAsync(true);
+        }
+
+        private static string DetectLarpExe(string downloadsDir, string[] folderCandidates)
+        {
+            foreach (string folder in folderCandidates)
+            {
+                string exe = Path.Combine(downloadsDir, folder, "bin", "larp.exe");
+                if (File.Exists(exe)) return exe;
+            }
+            return Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
+        }
+
+        private static string DetectVodkaExe(string downloadsDir, string desktopDir)
+        {
+            string[] candidates =
+            {
+                Path.Combine(downloadsDir, "Vodka", "vodka.exe"),
+                Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"),
+                Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"),
+                Path.Combine(desktopDir, "Vodka", "vodka.exe")
+            };
+            foreach (string exe in candidates)
+            {
+                if (File.Exists(exe)) return exe;
+            }
+            return candidates[0];
         }
 
         private void InitializeUi()
         {
-            Text = "Menyoo Instant Launcher v1.0 — Zero Preload (Nextena / Darner) + Overlay DX12";
-            Size = new Size(820, 795);
-            MinimumSize = new Size(820, 795);
-            MaximumSize = new Size(820, 795);
+            Text = "Menyoo Instant Launcher v" + Program.AppVersion + " — Suite Leonida (Emuladores + Graficos F10 + Auto-Update)";
+            Size = new Size(904, 778);
+            MinimumSize = new Size(904, 778);
+            MaximumSize = new Size(904, 778);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -405,15 +718,15 @@ namespace MenyooInstantLauncher
 
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
-            // Header Banner
-            var header = new Panel { Dock = DockStyle.Top, Height = 80, BackColor = BgCard };
+            // 1. Header Banner
+            var header = new Panel { Location = new Point(0, 0), Size = new Size(888, 76), BackColor = BgCard };
             header.Paint += (s, e) =>
             {
                 var g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var bgBrush = new LinearGradientBrush(
                     new Rectangle(0, 0, header.Width, header.Height),
-                    Color.FromArgb(14, 34, 42), Color.FromArgb(14, 24, 40), LinearGradientMode.Horizontal))
+                    Color.FromArgb(13, 35, 44), Color.FromArgb(16, 24, 42), LinearGradientMode.Horizontal))
                 {
                     g.FillRectangle(bgBrush, header.ClientRectangle);
                 }
@@ -426,64 +739,134 @@ namespace MenyooInstantLauncher
             };
             header.Controls.Add(new Label
             {
-                Text = "MENYOO INSTANT LAUNCHER  •  ZERO PRELOAD",
-                Font = new Font("Segoe UI", 15f, FontStyle.Bold),
+                Text = "MENYOO INSTANT LAUNCHER v" + Program.AppVersion + "  •  SUITE LEONIDA",
+                Font = new Font("Segoe UI", 14.5f, FontStyle.Bold),
                 ForeColor = Color.White,
                 BackColor = Color.Transparent,
-                Location = new Point(20, 12),
+                Location = new Point(20, 11),
                 AutoSize = true
             });
             header.Controls.Add(new Label
             {
-                Text = "Compilacao Assincrona Sob Demanda (Nextena v1.1.0 AMD/NV + Darner NVIDIA)  +  Menyoo DX12 (PT-BR)",
-                Font = new Font("Segoe UI", 8.7f),
-                ForeColor = Color.FromArgb(185, 224, 232),
+                Text = "LarpCity v1.3.1 • larp-amd 4.7.2 • VODKA v0.7.0 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.5.0",
+                Font = new Font("Segoe UI", 8.1f),
+                ForeColor = Color.FromArgb(182, 224, 234),
                 BackColor = Color.Transparent,
-                Location = new Point(22, 44),
+                Location = new Point(22, 43),
                 AutoSize = true
             });
+
+            _btnHeaderUpdate = CreateFlatButton("Checando GitHub...", 682, 20, 186, 34, Color.FromArgb(26, 44, 60), AccentCyan);
+            _btnHeaderUpdate.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
+            _btnHeaderUpdate.FlatAppearance.BorderSize = 1;
+            _btnHeaderUpdate.FlatAppearance.BorderColor = Color.FromArgb(48, 86, 108);
+            _btnHeaderUpdate.Click += (s, e) => SwitchTab(3);
+            header.Controls.Add(_btnHeaderUpdate);
             Controls.Add(header);
 
-            int y = 92;
+            // 2. Modern Tab Navigation Bar
+            var navBar = new Panel { Location = new Point(0, 76), Size = new Size(888, 42), BackColor = Color.FromArgb(15, 22, 30) };
+            navBar.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(BorderCard, 1))
+                    e.Graphics.DrawLine(pen, 0, navBar.Height - 1, navBar.Width, navBar.Height - 1);
+            };
+            string[] tabTitles =
+            {
+                "▶  Jogar & Emulador",
+                "🎨  Graficos Avancados (F10)",
+                "🧩  Mod Menu & Suite",
+                "🔄  Atualizacoes & PC"
+            };
+            int[] tabWidths = { 214, 232, 214, 208 };
+            _navButtons = new Button[tabTitles.Length];
+            _tabPanels = new Panel[tabTitles.Length];
+            int navX = 10;
+            for (int i = 0; i < tabTitles.Length; i++)
+            {
+                int tabIdx = i;
+                var nb = new Button
+                {
+                    Text = tabTitles[i],
+                    Location = new Point(navX, 4),
+                    Size = new Size(tabWidths[i], 37),
+                    FlatStyle = FlatStyle.Flat,
+                    Cursor = Cursors.Hand,
+                    Font = new Font("Segoe UI", 9.0f, FontStyle.Bold),
+                    BackColor = Color.FromArgb(15, 22, 30),
+                    ForeColor = TextMuted
+                };
+                nb.FlatAppearance.BorderSize = 0;
+                nb.Paint += (s, e) =>
+                {
+                    if (_activeTab == tabIdx)
+                    {
+                        using (var br = new SolidBrush(AccentCyan))
+                            e.Graphics.FillRectangle(br, 6, nb.Height - 3, nb.Width - 12, 3);
+                    }
+                };
+                nb.Click += (s, e) => SwitchTab(tabIdx);
+                _navButtons[i] = nb;
+                navBar.Controls.Add(nb);
+                navX += tabWidths[i] + 4;
+
+                var tp = new Panel
+                {
+                    Location = new Point(0, 118),
+                    Size = new Size(888, 554),
+                    BackColor = BgMain,
+                    Visible = (i == 0)
+                };
+                _tabPanels[i] = tp;
+                Controls.Add(tp);
+            }
+            Controls.Add(navBar);
+
+            // =========================================================================
+            // TAB 0: JOGAR & EMULADOR
+            // =========================================================================
+            var tabPlay = _tabPanels[0];
+            int y = 12;
 
             // Card 1: Hardware DXGI + Auto-config
-            var cardHw = CreateCard(20, y, 764, 78);
+            var cardHw = CreateCard(20, y, 848, 76);
             cardHw.Controls.Add(new Label
             {
                 Text = "HARDWARE DETECTADO (DXGI REAL)",
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold),
                 ForeColor = AccentCyan,
-                Location = new Point(14, 8),
+                Location = new Point(14, 7),
                 AutoSize = true
             });
             string hybridTag = _hw.IsHybridMultiGpu ? " [2 GPUs: dGPU forcada]" : "";
+            string hagsTag = _hw.HagsEnabled ? " • HAGS: ON" : " • HAGS: OFF";
             _lblHardware = new Label
             {
-                Text = string.Format("{0} ({1:0.0} GB VRAM, {2}){3}  •  RAM: {4:0.0} GB  •  CPU: {5}T",
-                    _hw.GpuName, _hw.VramGb, _hw.GpuArch, hybridTag, _hw.RamGb, _hw.CpuThreads),
-                Font = new Font("Segoe UI", 9.2f, FontStyle.Bold),
+                Text = string.Format("{0} ({1:0.0} GB VRAM, {2}){3}  •  RAM: {4:0.0} GB  •  CPU: {5}T{6}",
+                    _hw.GpuName, _hw.VramGb, _hw.GpuArch, hybridTag, _hw.RamGb, _hw.CpuThreads, hagsTag),
+                Font = new Font("Segoe UI", 9.1f, FontStyle.Bold),
                 ForeColor = TextPrimary,
-                Location = new Point(14, 27),
-                Size = new Size(575, 21)
+                Location = new Point(14, 26),
+                Size = new Size(654, 21)
             };
             _lblAutoSummary = new Label
             {
                 Text = "Recomendado: " + _hw.RecommendSummary(),
                 Font = new Font("Segoe UI", 8.2f),
                 ForeColor = AccentGreen,
-                Location = new Point(14, 50),
-                Size = new Size(575, 19)
+                Location = new Point(14, 49),
+                Size = new Size(654, 18)
             };
             _lblTdrStatus = new Label
             {
                 Font = new Font("Segoe UI", 8f, FontStyle.Bold),
-                Location = new Point(595, 10),
-                Size = new Size(155, 18),
+                Location = new Point(676, 8),
+                Size = new Size(158, 18),
                 TextAlign = ContentAlignment.MiddleRight
             };
             UpdateTdrLabel();
 
-            _btnAutoConfig = CreateFlatButton("Auto-Configurar PC", 602, 34, 148, 32, Color.FromArgb(38, 66, 92), AccentCyan);
+            _btnAutoConfig = CreateFlatButton("Auto-Configurar PC", 684, 33, 150, 32, Color.FromArgb(32, 66, 92), AccentCyan);
             _btnAutoConfig.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             _btnAutoConfig.Click += (s, e) => ApplyAutoConfig(true);
 
@@ -491,23 +874,23 @@ namespace MenyooInstantLauncher
             cardHw.Controls.Add(_lblAutoSummary);
             cardHw.Controls.Add(_lblTdrStatus);
             cardHw.Controls.Add(_btnAutoConfig);
-            Controls.Add(cardHw);
-            y += 88;
+            tabPlay.Controls.Add(cardHw);
+            y += 86;
 
             // Card 2: Pasta do Jogo
-            var cardGame = CreateCard(20, y, 764, 86);
+            var cardGame = CreateCard(20, y, 848, 80);
             cardGame.Controls.Add(new Label
             {
                 Text = "1. PASTA / EXECUTAVEL DO TITULO (.exe)",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = AccentPink,
-                Location = new Point(14, 9),
+                Location = new Point(14, 8),
                 AutoSize = true
             });
             _txtGameDir = new TextBox
             {
-                Location = new Point(14, 31),
-                Size = new Size(582, 25),
+                Location = new Point(14, 29),
+                Size = new Size(666, 25),
                 BackColor = BgInput,
                 ForeColor = TextPrimary,
                 BorderStyle = BorderStyle.FixedSingle,
@@ -515,84 +898,91 @@ namespace MenyooInstantLauncher
             };
             _txtGameDir.TextChanged += (s, e) => UpdateGameDirStatus();
 
-            _btnBrowse = CreateFlatButton("Selecionar...", 606, 29, 144, 28, Color.FromArgb(48, 58, 86), Color.White);
+            _btnBrowse = CreateFlatButton("Selecionar...", 690, 27, 144, 28, Color.FromArgb(44, 58, 84), Color.White);
             _btnBrowse.Click += OnBrowseGameClick;
 
             _lblGameStatus = new Label
             {
-                Location = new Point(14, 61),
-                Size = new Size(736, 18),
-                Font = new Font("Segoe UI", 8.3f, FontStyle.Bold)
+                Location = new Point(14, 58),
+                Size = new Size(820, 18),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold)
             };
             cardGame.Controls.Add(_txtGameDir);
             cardGame.Controls.Add(_btnBrowse);
             cardGame.Controls.Add(_lblGameStatus);
-            Controls.Add(cardGame);
-            y += 96;
+            tabPlay.Controls.Add(cardGame);
+            y += 90;
 
-            // Card 3: Seletor de Motor Instant-Start (Zero Preload)
-            var cardRt = CreateCard(20, y, 764, 78);
+            // Card 3: Seletor de Motor / Port Atualizado
+            var cardRt = CreateCard(20, y, 848, 80);
             cardRt.Controls.Add(new Label
             {
-                Text = "2. MOTOR INSTANT-START (SEM PRE-CARREGAMENTO OBRIGATORIO)",
+                Text = "2. EMULADOR / PORT ATUALIZADO",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = AccentCyan,
                 Location = new Point(14, 8),
                 AutoSize = true
             });
-            _cmbRuntime = CreateDarkCombo(14, 30, 355);
+            _cmbRuntime = CreateDarkCombo(14, 29, 444);
             _cmbRuntime.Items.AddRange(new object[]
             {
-                "Auto (Nextena p/ AMD/Intel  |  Darner p/ NVIDIA RTX)",
-                "Nextena v1.1.0 (AMD RDNA 2/3/4 & NV — Zero Preload)",
-                "Darner v2026.12.04 (NVIDIA RTX — Zero Preload + DLSS)",
-                "Outro Emulador (VIctory / SandBar / Hydra / Larp)..."
+                "Auto (Nextena v1.2.0 AMD/Intel  |  Darner 12.12 NVIDIA)",
+                "Nextena v1.2.0 (AMD/NV — Zero Preload + Fast Tex Stream)",
+                "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
+                "LarpCity v1.3.1-amd (Downloads\\Larp — Estavel + Mods)",
+                "larp-amd v4.7.2 (Downloads\\larp-amd-fix-4.7.2 — AMD + HDR10)",
+                "VODKA v0.7.0 (Downloads\\Vodka — Radeon Exp. + F9/F10 + FOV)",
+                "Outro Emulador (Personalizado)..."
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
 
             _txtCustomRuntime = new TextBox
             {
-                Location = new Point(378, 31),
-                Size = new Size(258, 24),
+                Location = new Point(468, 30),
+                Size = new Size(250, 24),
                 BackColor = BgInput,
                 ForeColor = TextPrimary,
                 BorderStyle = BorderStyle.FixedSingle,
-                Font = new Font("Segoe UI", 8.5f),
+                Font = new Font("Segoe UI", 8.4f),
                 Enabled = false
             };
-            _btnBrowseRuntime = CreateFlatButton("Escolher .exe", 644, 29, 106, 26, Color.FromArgb(38, 62, 78), Color.White);
+            _btnBrowseRuntime = CreateFlatButton("Escolher .exe", 726, 28, 108, 26, Color.FromArgb(38, 62, 78), Color.White);
             _btnBrowseRuntime.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
             _btnBrowseRuntime.Enabled = false;
             _btnBrowseRuntime.Click += OnBrowseRuntimeClick;
 
-            var lblRtHint = new Label
+            _lblRtHint = new Label
             {
-                Text = "Compilacao assincrona sob demanda (Decision 0007): entra direto sem esperar 83k pipelines. Shaders compilam em background.",
-                Font = new Font("Segoe UI", 7.8f),
+                Text = "",
+                Font = new Font("Segoe UI", 7.9f),
                 ForeColor = TextMuted,
-                Location = new Point(14, 57),
-                Size = new Size(736, 16)
+                Location = new Point(14, 58),
+                Size = new Size(820, 16)
             };
             cardRt.Controls.Add(_cmbRuntime);
             cardRt.Controls.Add(_txtCustomRuntime);
             cardRt.Controls.Add(_btnBrowseRuntime);
-            cardRt.Controls.Add(lblRtHint);
-            Controls.Add(cardRt);
-            y += 88;
+            cardRt.Controls.Add(_lblRtHint);
+            tabPlay.Controls.Add(cardRt);
+            y += 90;
 
-            // Card 4 (Left): Compilacao Sob Demanda & Graficos
-            var cardGfx = CreateCard(20, y, 404, 232);
+            // Card 4: Desempenho & Execucao Rapida
+            var cardGfx = CreateCard(20, y, 848, 146);
             cardGfx.Controls.Add(new Label
             {
-                Text = "3. COMPILACAO SOB DEMANDA & GRAFICOS",
+                Text = "3. DESEMPENHO, COMPILACAO & EXECUCAO",
                 Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
                 ForeColor = AccentCyan,
-                Location = new Point(14, 10),
+                Location = new Point(14, 9),
                 AutoSize = true
             });
+            var btnJumpGfx = CreateFlatButton("Abrir Graficos Avancados (F10) →", 614, 6, 220, 24, Color.FromArgb(26, 52, 68), AccentCyan);
+            btnJumpGfx.Font = new Font("Segoe UI", 7.9f, FontStyle.Bold);
+            btnJumpGfx.Click += (s, e) => SwitchTab(1);
+            cardGfx.Controls.Add(btnJumpGfx);
 
-            cardGfx.Controls.Add(CreateFieldLabel("Perfil do Console:", 14, 32));
-            _cmbConsole = CreateDarkCombo(14, 50, 218);
+            cardGfx.Controls.Add(CreateFieldLabel("Perfil do Console:", 14, 34));
+            _cmbConsole = CreateDarkCombo(14, 52, 226);
             _cmbConsole.Items.AddRange(new object[]
             {
                 "Xbox Series S (1080p — Mais Estavel)",
@@ -600,188 +990,985 @@ namespace MenyooInstantLauncher
             });
             cardGfx.Controls.Add(_cmbConsole);
 
-            cardGfx.Controls.Add(CreateFieldLabel("Modo de Tela:", 242, 32));
-            _cmbDisplay = CreateDarkCombo(242, 50, 146);
+            cardGfx.Controls.Add(CreateFieldLabel("Modo de Tela:", 252, 34));
+            _cmbDisplay = CreateDarkCombo(252, 52, 134);
             _cmbDisplay.Items.AddRange(new object[] { "Janela (Padrao)", "Borderless" });
             cardGfx.Controls.Add(_cmbDisplay);
 
-            cardGfx.Controls.Add(CreateFieldLabel("Orcamento PSO/Frame:", 14, 82));
-            _cmbPsoBudget = CreateDarkCombo(14, 100, 134);
+            cardGfx.Controls.Add(CreateFieldLabel("Orcamento PSO/Frame:", 398, 34));
+            _cmbPsoBudget = CreateDarkCombo(398, 52, 146);
             _cmbPsoBudget.Items.AddRange(new object[] { "8 ms (Padrao)", "16 ms (Medio)", "0 ms (Esperar)" });
             cardGfx.Controls.Add(_cmbPsoBudget);
 
-            cardGfx.Controls.Add(CreateFieldLabel("Workers:", 156, 82));
-            _cmbWorkers = CreateDarkCombo(156, 100, 100);
+            cardGfx.Controls.Add(CreateFieldLabel("Workers:", 556, 34));
+            _cmbWorkers = CreateDarkCombo(556, 52, 118);
             _cmbWorkers.Items.AddRange(new object[] { "2 (Estavel)", "4 (Rapido)", "6 (Max)" });
             cardGfx.Controls.Add(_cmbWorkers);
 
-            cardGfx.Controls.Add(CreateFieldLabel("VRS Hardware:", 264, 82));
-            _cmbVrs = CreateDarkCombo(264, 100, 124);
+            cardGfx.Controls.Add(CreateFieldLabel("VRS Hardware:", 686, 34));
+            _cmbVrs = CreateDarkCombo(686, 52, 148);
             _cmbVrs.Items.AddRange(new object[] { "Desligado", "2x1 (Balanceado)", "2x2 (Desempenho)" });
             cardGfx.Controls.Add(_cmbVrs);
 
             _chkSkipIntro = new CheckBox
             {
-                Text = "Pular Intro (Abertura ainda mais rapida — Nextena)",
-                Location = new Point(14, 136),
-                Size = new Size(376, 21),
+                Text = "Pular Intro (-skipToIIS)",
+                Location = new Point(14, 90),
+                Size = new Size(198, 22),
                 ForeColor = TextPrimary,
-                Font = new Font("Segoe UI", 8.3f)
+                Font = new Font("Segoe UI", 8.4f)
             };
             _chkAmdWave32 = new CheckBox
             {
-                Text = "AMD Wave32 + FSR 3 (Estabilidade/cores em RDNA 2/3)",
-                Location = new Point(14, 162),
-                Size = new Size(376, 21),
+                Text = "AMD Wave32 + FSR 3.1 (RDNA 2/3)",
+                Location = new Point(222, 90),
+                Size = new Size(268, 22),
                 ForeColor = TextPrimary,
-                Font = new Font("Segoe UI", 8.3f)
+                Font = new Font("Segoe UI", 8.4f)
             };
             _chkRayTracing = new CheckBox
             {
-                Text = "Ativar Ray Tracing BVH (Desmarque p/ mais FPS/estabilidade)",
-                Location = new Point(14, 188),
-                Size = new Size(376, 21),
+                Text = "Ray Tracing BVH (Nextena; Larp gerencia no F10)",
+                Location = new Point(500, 90),
+                Size = new Size(336, 22),
                 ForeColor = TextPrimary,
-                Font = new Font("Segoe UI", 8.3f)
+                Font = new Font("Segoe UI", 8.4f)
             };
             cardGfx.Controls.Add(_chkSkipIntro);
             cardGfx.Controls.Add(_chkAmdWave32);
             cardGfx.Controls.Add(_chkRayTracing);
-            Controls.Add(cardGfx);
 
-            // Card 4 (Right): Mod Menu Menyoo DX12
-            var cardMod = CreateCard(436, y, 348, 232);
-            cardMod.Controls.Add(new Label
+            cardGfx.Controls.Add(new Label
             {
-                Text = "4. OVERLAY MOD MENU (MENYOO DX12)",
-                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
-                ForeColor = AccentPink,
-                Location = new Point(14, 10),
-                AutoSize = true
-            });
-
-            _chkMenyoo = new CheckBox
-            {
-                Text = "Ativar Overlay Menyoo DX12",
-                Location = new Point(14, 38),
-                Size = new Size(320, 22),
-                ForeColor = TextPrimary,
-                Font = new Font("Segoe UI", 9f, FontStyle.Bold),
-                Checked = true
-            };
-            _chkMenyoo.CheckedChanged += (s, e) =>
-            {
-                _cmbHotkey.Enabled = _chkMenyoo.Checked;
-                _cmbLanguage.Enabled = _chkMenyoo.Checked;
-                UpdateShortcutText();
-            };
-            cardMod.Controls.Add(_chkMenyoo);
-
-            cardMod.Controls.Add(CreateFieldLabel("Tecla para Abrir o Overlay:", 14, 72));
-            _cmbHotkey = CreateDarkCombo(14, 91, 318);
-            foreach (var item in HotkeyItems) _cmbHotkey.Items.Add(item.Item1);
-            _cmbHotkey.SelectedIndexChanged += (s, e) => UpdateShortcutText();
-            cardMod.Controls.Add(_cmbHotkey);
-
-            cardMod.Controls.Add(CreateFieldLabel("Idioma do Overlay:", 14, 128));
-            _cmbLanguage = CreateDarkCombo(14, 147, 318);
-            foreach (var item in LanguageItems) _cmbLanguage.Items.Add(item.Item1);
-            cardMod.Controls.Add(_cmbLanguage);
-
-            cardMod.Controls.Add(new Label
-            {
-                Text = "Controle: RB + Seta Esq (Xbox)  |  R1 + Seta Esq (PS)\nWarmup automatico: 300 frames protegem shaders de luz/cores.",
+                Text = "Dica: Use a aba \"Graficos Avancados (F10)\" para ajustar Resolucao, FPS, FSR/DLSS, Frame Generation e Qualidade diretamente no settings.ini.",
                 Font = new Font("Segoe UI", 7.8f),
                 ForeColor = TextMuted,
-                Location = new Point(14, 184),
-                Size = new Size(320, 34)
+                Location = new Point(14, 120),
+                Size = new Size(820, 18)
             });
-            Controls.Add(cardMod);
-            y += 242;
+            tabPlay.Controls.Add(cardGfx);
+            y += 156;
 
-            // Card 5: Atalhos + Log
-            var cardLog = CreateCard(20, y, 764, 104);
+            // Card 5: Atalhos + Log ao Vivo
+            var cardLog = CreateCard(20, y, 848, 108);
             _lblShortcuts = new Label
             {
                 Location = new Point(14, 7),
-                Size = new Size(736, 18),
-                Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+                Size = new Size(820, 18),
+                Font = new Font("Segoe UI", 8.2f, FontStyle.Bold),
                 ForeColor = AccentCyan
             };
             _txtLog = new TextBox
             {
                 Location = new Point(14, 29),
-                Size = new Size(736, 66),
+                Size = new Size(820, 70),
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
-                BackColor = Color.FromArgb(12, 14, 20),
-                ForeColor = Color.FromArgb(195, 208, 228),
+                BackColor = Color.FromArgb(11, 14, 20),
+                ForeColor = Color.FromArgb(195, 212, 230),
                 BorderStyle = BorderStyle.FixedSingle,
                 Font = new Font("Consolas", 8.2f)
             };
             cardLog.Controls.Add(_lblShortcuts);
             cardLog.Controls.Add(_txtLog);
-            Controls.Add(cardLog);
-            y += 114;
+            tabPlay.Controls.Add(cardLog);
 
-            // Footer Bar
-            _btnTdr = CreateFlatButton("TDR 15s", 20, y + 6, 76, 36, Color.FromArgb(44, 52, 74), TextPrimary);
+            // =========================================================================
+            // TAB 1: GRAFICOS AVANCADOS (settings.ini / F10)
+            // =========================================================================
+            var tabGfx = _tabPanels[1];
+            var cardGfxBar = CreateCard(20, 12, 848, 46);
+            _lblGfxStatus = new Label
+            {
+                Text = "settings.ini carregado",
+                Font = new Font("Segoe UI", 8.3f, FontStyle.Bold),
+                ForeColor = AccentGreen,
+                Location = new Point(14, 14),
+                Size = new Size(340, 20)
+            };
+            var btnGfxPreset = CreateFlatButton("Preset GPU Ideal", 362, 9, 122, 28, Color.FromArgb(30, 62, 88), AccentCyan);
+            btnGfxPreset.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            btnGfxPreset.Click += (s, e) => ApplyRecommendedGraphicsPreset();
+
+            var btnGfxReset = CreateFlatButton("Padroes", 492, 9, 76, 28, Color.FromArgb(46, 52, 70), TextPrimary);
+            btnGfxReset.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            btnGfxReset.Click += (s, e) => ResetAdvancedGraphics();
+
+            var btnGfxOpenIni = CreateFlatButton("Abrir .ini", 576, 9, 82, 28, Color.FromArgb(42, 54, 72), TextPrimary);
+            btnGfxOpenIni.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            btnGfxOpenIni.Click += (s, e) => OpenSettingsIniFile();
+
+            var btnGfxSave = CreateFlatButton("💾 Salvar Graficos", 666, 9, 168, 28, AccentPink, Color.White);
+            btnGfxSave.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            btnGfxSave.Click += (s, e) => SaveAdvancedGraphicsToIni(true);
+
+            cardGfxBar.Controls.Add(_lblGfxStatus);
+            cardGfxBar.Controls.Add(btnGfxPreset);
+            cardGfxBar.Controls.Add(btnGfxReset);
+            cardGfxBar.Controls.Add(btnGfxOpenIni);
+            cardGfxBar.Controls.Add(btnGfxSave);
+            tabGfx.Controls.Add(cardGfxBar);
+
+            // Picture Section Card ([picture])
+            var cardPic = CreateCard(20, 66, 848, 240);
+            cardPic.Controls.Add(new Label
+            {
+                Text = "EXIBICAO, UPSCALER (FSR/DLSS), FRAME GENERATION & LATENCIA  [picture]",
+                Font = new Font("Segoe UI", 8.4f, FontStyle.Bold),
+                ForeColor = AccentCyan,
+                Location = new Point(14, 9),
+                AutoSize = true
+            });
+            int colW = 198;
+            int colGap = 10;
+            int rowH = 51;
+            int gx0 = 14;
+            int gy0 = 33;
+
+            AddGfxField(cardPic, "[picture]", "resolution", "Resolucao de Saida:", gx0 + 0 * (colW + colGap), gy0 + 0 * rowH, colW,
+                new[] { "default", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160" });
+            AddGfxField(cardPic, "[picture]", "frame_rate", "Limite de FPS:", gx0 + 1 * (colW + colGap), gy0 + 0 * rowH, colW,
+                new[] { "default", "30", "40", "60" });
+            AddGfxField(cardPic, "[picture]", "upscaler", "Upscaler:", gx0 + 2 * (colW + colGap), gy0 + 0 * rowH, colW,
+                new[] { "default", "off", "fsr", "dlss" });
+            AddGfxField(cardPic, "[picture]", "upscaler_mode", "Modo Upscaler:", gx0 + 3 * (colW + colGap), gy0 + 0 * rowH, colW,
+                new[] { "default", "quality", "balanced", "performance", "ultra performance" });
+
+            AddGfxField(cardPic, "[picture]", "frame_generation", "Frame Generation:", gx0 + 0 * (colW + colGap), gy0 + 1 * rowH, colW,
+                new[] { "default", "off", "2x", "3x", "4x" });
+            AddGfxField(cardPic, "[picture]", "frame_generator", "Gerador de Quadros:", gx0 + 1 * (colW + colGap), gy0 + 1 * rowH, colW,
+                new[] { "default", "fsr", "dlss" });
+            AddGfxField(cardPic, "[picture]", "upscaler_sharpening", "Nitidez (Sharpening):", gx0 + 2 * (colW + colGap), gy0 + 1 * rowH, colW,
+                new[] { "default", "off", "0.2", "0.4", "0.6", "0.8", "1" });
+            AddGfxField(cardPic, "[picture]", "exposure", "Exposicao (Brilho EV):", gx0 + 3 * (colW + colGap), gy0 + 1 * rowH, colW,
+                new[] { "default", "-1.0", "-0.5", "-0.25", "0.0", "+0.25", "+0.5", "+1.0" });
+
+            AddGfxField(cardPic, "[picture]", "antilag2", "AMD Anti-Lag 2:", gx0 + 0 * (colW + colGap), gy0 + 2 * rowH, colW,
+                new[] { "default", "off", "on" });
+            AddGfxField(cardPic, "[picture]", "reflex", "NVIDIA Reflex:", gx0 + 1 * (colW + colGap), gy0 + 2 * rowH, colW,
+                new[] { "default", "off", "on", "boost" });
+            AddGfxField(cardPic, "[picture]", "texture_detail", "Detalhe Texturas (VRAM):", gx0 + 2 * (colW + colGap), gy0 + 2 * rowH, colW,
+                new[] { "default", "full", "1 level down", "2 levels down" });
+            AddGfxField(cardPic, "[picture]", "motion_blur", "Motion Blur:", gx0 + 3 * (colW + colGap), gy0 + 2 * rowH, colW,
+                new[] { "default", "off", "on" });
+
+            AddGfxField(cardPic, "[picture]", "taa", "Anti-Aliasing (TAA):", gx0 + 0 * (colW + colGap), gy0 + 3 * rowH, colW,
+                new[] { "default", "0", "1", "2" });
+            AddGfxField(cardPic, "[picture]", "borderless", "Tela Sem Bordas (Borderless):", gx0 + 1 * (colW + colGap), gy0 + 3 * rowH, colW,
+                new[] { "default", "off", "on" });
+            AddGfxField(cardPic, "[picture]", "sync_interval", "VSync (Sync Interval):", gx0 + 2 * (colW + colGap), gy0 + 3 * rowH, colW,
+                new[] { "default", "1", "2", "3", "4" });
+            AddGfxField(cardPic, "[picture]", "first_person", "Camera 1a Pessoa (VODKA):", gx0 + 3 * (colW + colGap), gy0 + 3 * rowH, colW,
+                new[] { "default", "off", "on" });
+            tabGfx.Controls.Add(cardPic);
+
+            // Quality Section Card ([untested])
+            var cardQual = CreateCard(20, 314, 848, 226);
+            cardQual.Controls.Add(new Label
+            {
+                Text = "QUALIDADE VISUAL & ENGINE  [untested]  (Sincronizado com menu F10 do Larp/VODKA)",
+                Font = new Font("Segoe UI", 8.4f, FontStyle.Bold),
+                ForeColor = AccentPink,
+                Location = new Point(14, 9),
+                AutoSize = true
+            });
+            string[] qLevels = { "default", "low", "medium", "high", "ultra" };
+            int qy0 = 33;
+
+            AddGfxField(cardQual, "[untested]", "graphics_quality_preset", "Preset Grafico do Titulo:", gx0 + 0 * (colW + colGap), qy0 + 0 * rowH, colW,
+                new[] { "default", "0", "1", "2", "3" });
+            AddGfxField(cardQual, "[untested]", "texture_quality", "Qualidade de Texturas:", gx0 + 1 * (colW + colGap), qy0 + 0 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "global_illumination_quality", "Iluminacao Global (GI):", gx0 + 2 * (colW + colGap), qy0 + 0 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "lighting_quality", "Iluminacao Geral:", gx0 + 3 * (colW + colGap), qy0 + 0 * rowH, colW, qLevels);
+
+            AddGfxField(cardQual, "[untested]", "directional_shadow_quality", "Sombras do Sol:", gx0 + 0 * (colW + colGap), qy0 + 1 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "local_shadow_quality", "Sombras Locais:", gx0 + 1 * (colW + colGap), qy0 + 1 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "reflection_quality", "Reflexos:", gx0 + 2 * (colW + colGap), qy0 + 1 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "water_quality", "Qualidade da Agua:", gx0 + 3 * (colW + colGap), qy0 + 1 * rowH, colW, qLevels);
+
+            AddGfxField(cardQual, "[untested]", "volumetrics_quality", "Volumetricos (Neblina/Luz):", gx0 + 0 * (colW + colGap), qy0 + 2 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "particle_quality", "Particulas:", gx0 + 1 * (colW + colGap), qy0 + 2 * rowH, colW, qLevels);
+            AddGfxField(cardQual, "[untested]", "grass_lod", "Distancia da Grama (LOD):", gx0 + 2 * (colW + colGap), qy0 + 2 * rowH, colW,
+                new[] { "default", "0.25", "0.5", "0.75", "1", "1.5", "2" });
+            AddGfxField(cardQual, "[untested]", "async_compute_enabled", "Async Compute GPU:", gx0 + 3 * (colW + colGap), qy0 + 2 * rowH, colW,
+                new[] { "default", "off", "on" });
+
+            cardQual.Controls.Add(new Label
+            {
+                Text = "Salvar preserva todos os comentarios originais do settings.ini. Em jogo, pressione F10 para ajustar ao vivo sem reiniciar.",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = TextMuted,
+                Location = new Point(14, 196),
+                Size = new Size(820, 18)
+            });
+            tabGfx.Controls.Add(cardQual);
+
+            // =========================================================================
+            // TAB 2: MOD MENU & SUITE LEONIDA
+            // =========================================================================
+            var tabMod = _tabPanels[2];
+
+            var cardMod = CreateCard(20, 12, 848, 196);
+            cardMod.Controls.Add(new Label
+            {
+                Text = "MOD MENU ATIVO (ZERO SOBREPOSICAO DE OVERLAY)",
+                Font = new Font("Segoe UI", 8.7f, FontStyle.Bold),
+                ForeColor = AccentPink,
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+            cardMod.Controls.Add(CreateFieldLabel("Escolha qual Mod Menu ativar ao iniciar o jogo:", 14, 34));
+            _cmbModMenu = CreateDarkCombo(14, 53, 520);
+            _cmbModMenu.Items.AddRange(new object[]
+            {
+                "Apenas Menyoo DX12 v4.1.2 (SDK v5 c/ MarketEmpire v3.1)",
+                "Apenas Kerosene v0.10.1-alpha (via ViceHook 0.3.2)",
+                "Apenas VISE v0.5.0 Menu (Natives + Luau + VFS + Compat)",
+                "Menyoo v4.1.2 + VISE v0.5.0 Scripts/VFS (Sem Menu VISE)",
+                "Nenhum Mod Menu (Jogo Limpo / So MediaRadio)"
+            });
+            _cmbModMenu.SelectedIndexChanged += (s, e) => UpdateModMenuUi();
+            cardMod.Controls.Add(_cmbModMenu);
+
+            cardMod.Controls.Add(CreateFieldLabel("Tecla Menyoo:", 548, 34));
+            _cmbHotkey = CreateDarkCombo(548, 53, 138);
+            foreach (var item in HotkeyItems) _cmbHotkey.Items.Add(item.Item1);
+            _cmbHotkey.SelectedIndexChanged += (s, e) => UpdateShortcutText();
+            cardMod.Controls.Add(_cmbHotkey);
+
+            cardMod.Controls.Add(CreateFieldLabel("Idioma:", 698, 34));
+            _cmbLanguage = CreateDarkCombo(698, 53, 136);
+            foreach (var item in LanguageItems) _cmbLanguage.Items.Add(item.Item1);
+            cardMod.Controls.Add(_cmbLanguage);
+
+            _lblModHint = new Label
+            {
+                Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
+                ForeColor = AccentCyan,
+                Location = new Point(14, 92),
+                Size = new Size(820, 22)
+            };
+            cardMod.Controls.Add(_lblModHint);
+
+            cardMod.Controls.Add(new Label
+            {
+                Text = "Alternancia automatica e reversivel: o launcher desativa o menu nao escolhido (.menyoo_disabled / .disabled) e sincroniza\n" +
+                       "a cadeia completa DXGI (Controller Icons v0.8.11 -> Menyoo DX12 v4.1.2 -> MarketEmpireSensor v3.1) no emulador selecionado.",
+                Font = new Font("Segoe UI", 8.1f),
+                ForeColor = TextMuted,
+                Location = new Point(14, 122),
+                Size = new Size(820, 40)
+            });
+            cardMod.Controls.Add(new Label
+            {
+                Text = "Controle (Xbox/DualSense): Menyoo abre com RB + D-Pad Para Baixo (ou F8 no teclado). Kerosene: F4 / RB+Esq. VISE: F4 / L1+Dir.",
+                Font = new Font("Segoe UI", 8.1f, FontStyle.Bold),
+                ForeColor = AccentGreen,
+                Location = new Point(14, 166),
+                Size = new Size(820, 20)
+            });
+            tabMod.Controls.Add(cardMod);
+
+            // Suite Leonida Card
+            var cardSuite = CreateCard(20, 218, 848, 178);
+            cardSuite.Controls.Add(new Label
+            {
+                Text = "SUITE LEONIDA & COMPLEMENTOS INSTALADOS",
+                Font = new Font("Segoe UI", 8.7f, FontStyle.Bold),
+                ForeColor = AccentCyan,
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+            _lblLeonidaMods = new Label
+            {
+                Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
+                ForeColor = AccentGreen,
+                Location = new Point(14, 34),
+                Size = new Size(820, 36)
+            };
+            cardSuite.Controls.Add(_lblLeonidaMods);
+
+            _btnMarketEmpire = CreateFlatButton("📈  Abrir MarketEmpire v3.1", 14, 82, 264, 42, Color.FromArgb(46, 36, 86), Color.FromArgb(222, 204, 255));
+            _btnMarketEmpire.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
+            _btnMarketEmpire.Click += OnLaunchMarketEmpireClick;
+
+            _btnMediaRadio = CreateFlatButton("🎵  Abrir Radio YT / Spotify", 292, 82, 264, 42, Color.FromArgb(24, 62, 76), Color.FromArgb(170, 242, 255));
+            _btnMediaRadio.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
+            _btnMediaRadio.Click += OnLaunchMediaRadioClick;
+
+            _btnIconsMod = CreateFlatButton("🎮  Instalar Icones Controle", 570, 82, 264, 42, Color.FromArgb(62, 50, 28), Color.FromArgb(255, 224, 145));
+            _btnIconsMod.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
+            _btnIconsMod.Click += OnLaunchIconsModClick;
+
+            cardSuite.Controls.Add(_btnMarketEmpire);
+            cardSuite.Controls.Add(_btnMediaRadio);
+            cardSuite.Controls.Add(_btnIconsMod);
+
+            cardSuite.Controls.Add(new Label
+            {
+                Text = "Bolsa LCN/BAWSAQ, Save/Crime Engine,\nAmmu-Nation & Vice Fashion (F6/F7).",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = TextMuted,
+                Location = new Point(14, 130),
+                Size = new Size(264, 34)
+            });
+            cardSuite.Controls.Add(new Label
+            {
+                Text = "Radio personalizada integrada ao\nveiculo (YouTube / Spotify / local).",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = TextMuted,
+                Location = new Point(292, 130),
+                Size = new Size(264, 34)
+            });
+            cardSuite.Controls.Add(new Label
+            {
+                Text = "Controller Icons v0.8.11 (PlayStation /\nXbox) encadeado com Menyoo DX12.",
+                Font = new Font("Segoe UI", 7.8f),
+                ForeColor = TextMuted,
+                Location = new Point(570, 130),
+                Size = new Size(264, 34)
+            });
+            tabMod.Controls.Add(cardSuite);
+
+            // Reference Card
+            var cardRef = CreateCard(20, 406, 848, 134);
+            cardRef.Controls.Add(new Label
+            {
+                Text = "GUIA RAPIDO DE ATALHOS EM JOGO",
+                Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+                ForeColor = AccentPurple,
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+            cardRef.Controls.Add(new Label
+            {
+                Text = "•  Menyoo DX12 v4.1.2:   F8 (teclado) ou RB + D-Pad Para Baixo (controle) — Numpad 8/2/4/6/5/0 ou Setas.\n" +
+                       "•  LarpCity / larp-amd / VODKA:   F10 abre Menu Grafico em tempo real   |   F9 alterna HUD de FPS/VRAM.\n" +
+                       "•  MarketEmpire v3.1:   F6 / F7 alterna carteira & loja   |   Sensores automaticos leem save e eventos do jogo.\n" +
+                       "•  Darner / Nextena:   F1 abre Configuracoes do Emulador   |   Alt + Enter alterna Tela Cheia / Borderless.",
+                Font = new Font("Segoe UI", 8.5f),
+                ForeColor = TextPrimary,
+                Location = new Point(14, 34),
+                Size = new Size(820, 88)
+            });
+            tabMod.Controls.Add(cardRef);
+
+            // =========================================================================
+            // TAB 3: ATUALIZACOES (GITHUB) & DIAGNOSTICO DO PC
+            // =========================================================================
+            var tabUpd = _tabPanels[3];
+
+            var cardUpd = CreateCard(20, 12, 848, 248);
+            cardUpd.Controls.Add(new Label
+            {
+                Text = "ATUALIZADOR OFICIAL DO LAUNCHER  •  GITHUB RELEASES (" + Program.GitHubRepo + ")",
+                Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
+                ForeColor = AccentCyan,
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+            _lblUpdStatus = new Label
+            {
+                Text = string.Format("Versao instalada: v{0}  •  Aguardando verificacao no GitHub...", Program.AppVersion),
+                Font = new Font("Segoe UI", 9.1f, FontStyle.Bold),
+                ForeColor = TextPrimary,
+                Location = new Point(14, 34),
+                Size = new Size(820, 22)
+            };
+            cardUpd.Controls.Add(_lblUpdStatus);
+
+            _btnUpdCheck = CreateFlatButton("🔍 Verificar Atualizacoes Agora", 14, 62, 232, 34, Color.FromArgb(30, 62, 90), AccentCyan);
+            _btnUpdCheck.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _btnUpdCheck.Click += (s, e) => CheckLauncherUpdateAsync(false);
+
+            _btnUpdDownload = CreateFlatButton("⬇ Baixar e Atualizar EXE (1-Clique)", 256, 62, 256, 34, AccentPink, Color.White);
+            _btnUpdDownload.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _btnUpdDownload.Enabled = false;
+            _btnUpdDownload.Click += (s, e) => StartSelfUpdateDownload();
+
+            _btnUpdOpenGitHub = CreateFlatButton("🌐 Abrir Releases no GitHub", 522, 62, 210, 34, Color.FromArgb(44, 54, 76), Color.White);
+            _btnUpdOpenGitHub.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            _btnUpdOpenGitHub.Click += (s, e) =>
+            {
+                string url = (_latestRelease != null && !string.IsNullOrEmpty(_latestRelease.HtmlUrl))
+                    ? _latestRelease.HtmlUrl
+                    : Program.GitHubReleasesUrl;
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+            };
+
+            cardUpd.Controls.Add(_btnUpdCheck);
+            cardUpd.Controls.Add(_btnUpdDownload);
+            cardUpd.Controls.Add(_btnUpdOpenGitHub);
+
+            _txtUpdNotes = new TextBox
+            {
+                Location = new Point(14, 106),
+                Size = new Size(820, 128),
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Color.FromArgb(11, 14, 20),
+                ForeColor = Color.FromArgb(204, 220, 235),
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Consolas", 8.4f),
+                Text = "O atualizador consulta https://github.com/" + Program.GitHubRepo + "/releases/latest.\r\n" +
+                       "Quando uma nova versao estiver disponivel, clique em \"Baixar e Atualizar EXE\" para substituir apenas o executavel preservando seus saves, caches e configuracoes."
+            };
+            cardUpd.Controls.Add(_txtUpdNotes);
+            tabUpd.Controls.Add(cardUpd);
+
+            // Card Radar Emuladores & Diagnostico PC
+            var cardRadar = CreateCard(20, 270, 848, 270);
+            cardRadar.Controls.Add(new Label
+            {
+                Text = "RADAR DE EMULADORES & MODS (UPSTREAM)  +  DIAGNOSTICO DO PC",
+                Font = new Font("Segoe UI", 8.6f, FontStyle.Bold),
+                ForeColor = AccentPink,
+                Location = new Point(14, 10),
+                AutoSize = true
+            });
+
+            _btnRadarCheck = CreateFlatButton("📡 Checar Versoes de Emuladores & Mods", 14, 34, 286, 32, Color.FromArgb(40, 48, 86), Color.FromArgb(210, 205, 255));
+            _btnRadarCheck.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            _btnRadarCheck.Click += (s, e) => CheckEmulatorVersionsAsync();
+
+            var btnDiagRefresh = CreateFlatButton("🖥 Mostrar Diagnostico Local", 310, 34, 212, 32, Color.FromArgb(34, 56, 70), TextPrimary);
+            btnDiagRefresh.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            btnDiagRefresh.Click += (s, e) => PopulateLocalDiagnostics();
+
+            cardRadar.Controls.Add(_btnRadarCheck);
+            cardRadar.Controls.Add(btnDiagRefresh);
+
+            _txtRadarLog = new TextBox
+            {
+                Location = new Point(14, 74),
+                Size = new Size(820, 182),
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                BackColor = Color.FromArgb(11, 14, 20),
+                ForeColor = Color.FromArgb(195, 215, 232),
+                BorderStyle = BorderStyle.FixedSingle,
+                Font = new Font("Consolas", 8.3f)
+            };
+            cardRadar.Controls.Add(_txtRadarLog);
+            tabUpd.Controls.Add(cardRadar);
+            PopulateLocalDiagnostics();
+
+            // =========================================================================
+            // 3. PERSISTENT GLOBAL FOOTER BAR
+            // =========================================================================
+            var footer = new Panel { Location = new Point(0, 672), Size = new Size(888, 68), BackColor = Color.FromArgb(15, 22, 30) };
+            footer.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(BorderCard, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, footer.Width, 0);
+            };
+
+            _btnTdr = CreateFlatButton("TDR 15s", 20, 16, 80, 36, Color.FromArgb(40, 50, 70), TextPrimary);
             _btnTdr.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
             _btnTdr.Click += OnFixTdrClick;
 
-            int nextX = 102;
+            int nextX = 108;
             _btnNvProfile = CreateFlatButton(
                 string.Format("Heap NV ({0}M)", _hw.RecommendNvidiaHeapMb()),
-                nextX, y + 6, 108, 36, Color.FromArgb(30, 74, 48), Color.FromArgb(145, 255, 175));
+                nextX, 16, 110, 36, Color.FromArgb(30, 74, 48), Color.FromArgb(145, 255, 175));
             _btnNvProfile.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
             _btnNvProfile.Visible = _hw.IsNvidia;
             _btnNvProfile.Click += OnApplyNvidiaProfileClick;
-            if (_hw.IsNvidia) nextX += 114;
+            if (_hw.IsNvidia) nextX += 118;
 
-            _btnImportSave = CreateFlatButton("Importar Save", nextX, y + 6, 106, 36, Color.FromArgb(40, 56, 86), AccentCyan);
+            _btnImportSave = CreateFlatButton("Importar Save", nextX, 16, 112, 36, Color.FromArgb(34, 54, 82), AccentCyan);
             _btnImportSave.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
             _btnImportSave.Click += OnImportSaveClick;
-            nextX += 112;
+            nextX += 120;
 
-            _btnLogs = CreateFlatButton("Logs", nextX, y + 6, 58, 36, Color.FromArgb(44, 52, 74), TextPrimary);
+            _btnLogs = CreateFlatButton("Logs", nextX, 16, 66, 36, Color.FromArgb(40, 50, 70), TextPrimary);
             _btnLogs.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
             _btnLogs.Click += OnOpenLogsClick;
-            nextX += 64;
+            nextX += 74;
 
-            _btnClearCache = CreateFlatButton("Limpar Cache", nextX, y + 6, 98, 36, Color.FromArgb(66, 40, 52), Color.FromArgb(255, 190, 205));
+            _btnClearCache = CreateFlatButton("Limpar Cache", nextX, 16, 108, 36, Color.FromArgb(66, 38, 50), Color.FromArgb(255, 190, 205));
             _btnClearCache.Font = new Font("Segoe UI", 8.2f, FontStyle.Bold);
             _btnClearCache.Click += OnClearCacheClick;
 
-            _btnPlay = CreateFlatButton("▶  INICIAR (SEM PRELOAD)", 510, y, 274, 48, AccentPink, Color.White);
-            _btnPlay.Font = new Font("Segoe UI", 11.2f, FontStyle.Bold);
+            _btnPlay = CreateFlatButton("▶  INICIAR JOGO", 592, 10, 276, 48, AccentPink, Color.White);
+            _btnPlay.Font = new Font("Segoe UI", 11.4f, FontStyle.Bold);
             _btnPlay.Click += OnPlayClick;
 
-            Controls.Add(_btnTdr);
-            Controls.Add(_btnNvProfile);
-            Controls.Add(_btnImportSave);
-            Controls.Add(_btnLogs);
-            Controls.Add(_btnClearCache);
-            Controls.Add(_btnPlay);
+            footer.Controls.Add(_btnTdr);
+            footer.Controls.Add(_btnNvProfile);
+            footer.Controls.Add(_btnImportSave);
+            footer.Controls.Add(_btnLogs);
+            footer.Controls.Add(_btnClearCache);
+            footer.Controls.Add(_btnPlay);
+            Controls.Add(footer);
+
+            SwitchTab(0);
 
             // Initial helpful log lines
-            AppendLog("Hardware detectado via DXGI: " + _hw.GpuName + " (" + _hw.VramGb.ToString("0.0") + " GB VRAM) | RAM: " + _hw.RamGb.ToString("0.0") + " GB | Pagefile total: " + _hw.CommitLimitGb.ToString("0.0") + " GB.");
+            AppendLog("Menyoo Instant Launcher v" + Program.AppVersion + " | Hardware DXGI: " + _hw.GpuName + " (" + _hw.VramGb.ToString("0.0") + " GB VRAM) | RAM: " + _hw.RamGb.ToString("0.0") + " GB | Virtual: " + _hw.CommitLimitGb.ToString("0.0") + " GB | HAGS: " + (_hw.HagsEnabled ? "ON" : "OFF"));
+            if (File.Exists(_larpCityExe)) AppendLog("[Detectado] LarpCity v1.3.1-amd: " + _larpCityExe);
+            if (File.Exists(_larpAmdExe)) AppendLog("[Detectado] larp-amd v4.7.2: " + _larpAmdExe);
+            if (File.Exists(_vodkaExe)) AppendLog("[Detectado] VODKA v0.7.0 (Radeon Exp.): " + _vodkaExe);
             if (_hw.CommitLimitGb > 0 && _hw.CommitLimitGb < 30.0)
             {
-                AppendLog("[AVISO] Memoria virtual (RAM + Pagefile = " + _hw.CommitLimitGb.ToString("0.0") + " GB) abaixo de 32 GB. Se ocorrer erro 1455/OOM, aumente o Arquivo de Paginacao do Windows.");
+                AppendLog("[AVISO] Memoria virtual (RAM + Pagefile = " + _hw.CommitLimitGb.ToString("0.0") + " GB) abaixo de 32 GB. Se ocorrer erro 1455/OOM, aumente o Arquivo de Paginacao.");
             }
-            if (_hw.IsNvidia)
+        }
+
+        private void SwitchTab(int index)
+        {
+            if (_tabPanels == null || index < 0 || index >= _tabPanels.Length) return;
+            _activeTab = index;
+            for (int i = 0; i < _tabPanels.Length; i++)
             {
-                AppendLog("[DICA NVIDIA] Em placas RTX, clique uma vez em \"Heap NVIDIA\" como Admin para evitar crash -2005270523 apos o loading.");
+                bool active = (i == index);
+                _tabPanels[i].Visible = active;
+                _navButtons[i].BackColor = active ? Color.FromArgb(24, 38, 52) : Color.FromArgb(15, 22, 30);
+                _navButtons[i].ForeColor = active ? Color.White : TextMuted;
+                _navButtons[i].Invalidate();
             }
+        }
+
+        private void AddGfxField(Panel parent, string section, string key, string labelText, int x, int y, int width, string[] options)
+        {
+            parent.Controls.Add(CreateFieldLabel(labelText, x, y));
+            var cmb = CreateDarkCombo(x, y + 17, width);
+            foreach (string opt in options) cmb.Items.Add(opt);
+            if (cmb.Items.Count > 0) cmb.SelectedIndex = 0;
+            parent.Controls.Add(cmb);
+            _gfxCombos[key] = cmb;
+            _gfxSections[key] = section;
+        }
+
+        private string ResolveActiveSettingsIniPath()
+        {
+            string tid = DetectLocalTitleId();
+            if (string.IsNullOrEmpty(tid)) tid = "7952987A";
+            return Path.Combine(_rootDir, "data", tid, "settings.ini");
+        }
+
+        private void SetGfxComboValue(string key, string val)
+        {
+            ComboBox cmb;
+            if (!_gfxCombos.TryGetValue(key, out cmb)) return;
+            string clean = (val ?? "default").Trim();
+            for (int i = 0; i < cmb.Items.Count; i++)
+            {
+                if (string.Equals(cmb.Items[i].ToString(), clean, StringComparison.OrdinalIgnoreCase))
+                {
+                    cmb.SelectedIndex = i;
+                    return;
+                }
+            }
+            if (!string.IsNullOrEmpty(clean))
+            {
+                cmb.Items.Add(clean);
+                cmb.SelectedIndex = cmb.Items.Count - 1;
+            }
+        }
+
+        private void LoadAdvancedGraphicsFromIni()
+        {
+            string iniPath = ResolveActiveSettingsIniPath();
+            var values = SettingsIniStore.Load(iniPath);
+            foreach (var kv in _gfxCombos)
+            {
+                string v;
+                if (values.TryGetValue(kv.Key, out v))
+                    SetGfxComboValue(kv.Key, v);
+                else
+                    SetGfxComboValue(kv.Key, "default");
+            }
+            if (_lblGfxStatus != null)
+            {
+                _lblGfxStatus.Text = File.Exists(iniPath)
+                    ? "✔ Lido de data\\" + Path.GetFileName(Path.GetDirectoryName(iniPath)) + "\\settings.ini"
+                    : "ℹ Novo settings.ini sera criado ao salvar";
+                _lblGfxStatus.ForeColor = File.Exists(iniPath) ? AccentGreen : StatusAmber;
+            }
+        }
+
+        private void SaveAdvancedGraphicsToIni(bool announce)
+        {
+            string iniPath = ResolveActiveSettingsIniPath();
+            try
+            {
+                var updates = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in _gfxCombos)
+                {
+                    string val = kv.Value.SelectedItem != null ? kv.Value.SelectedItem.ToString() : "default";
+                    updates[kv.Key] = val;
+                }
+                SettingsIniStore.SaveMerging(iniPath, updates, _gfxSections);
+                if (_lblGfxStatus != null)
+                {
+                    _lblGfxStatus.Text = "✔ Salvo em " + Path.GetFileName(Path.GetDirectoryName(iniPath)) + "\\settings.ini (" + DateTime.Now.ToString("HH:mm:ss") + ")";
+                    _lblGfxStatus.ForeColor = AccentGreen;
+                }
+                if (announce) AppendLog("[Graficos] settings.ini atualizado com sucesso: " + iniPath);
+            }
+            catch (Exception ex)
+            {
+                if (_lblGfxStatus != null)
+                {
+                    _lblGfxStatus.Text = "✖ Erro ao salvar settings.ini: " + ex.Message;
+                    _lblGfxStatus.ForeColor = StatusAmber;
+                }
+            }
+        }
+
+        private void ApplyRecommendedGraphicsPreset()
+        {
+            bool highVram = _hw.VramGb >= 12.0;
+            SetGfxComboValue("resolution", highVram ? "1920x1080" : "1664x936");
+            SetGfxComboValue("frame_rate", "60");
+            SetGfxComboValue("upscaler", _hw.IsNvidia ? "dlss" : "fsr");
+            SetGfxComboValue("upscaler_mode", highVram ? "quality" : "balanced");
+            SetGfxComboValue("upscaler_sharpening", "0.4");
+            SetGfxComboValue("frame_generation", _hw.IsNvidia ? "2x" : "2x");
+            SetGfxComboValue("frame_generator", _hw.IsNvidia ? "dlss" : "fsr");
+            SetGfxComboValue("exposure", "default");
+            SetGfxComboValue("antilag2", _hw.IsAmd ? "on" : "default");
+            SetGfxComboValue("reflex", _hw.IsNvidia ? "on" : "default");
+            SetGfxComboValue("texture_detail", highVram ? "full" : "1 level down");
+            SetGfxComboValue("motion_blur", "off");
+            SetGfxComboValue("taa", "default");
+            SetGfxComboValue("borderless", "default");
+            SetGfxComboValue("sync_interval", "default");
+            SetGfxComboValue("first_person", "off");
+
+            string q = highVram ? "high" : "medium";
+            SetGfxComboValue("graphics_quality_preset", "default");
+            SetGfxComboValue("texture_quality", highVram ? "high" : "medium");
+            SetGfxComboValue("global_illumination_quality", q);
+            SetGfxComboValue("lighting_quality", q);
+            SetGfxComboValue("directional_shadow_quality", q);
+            SetGfxComboValue("local_shadow_quality", "medium");
+            SetGfxComboValue("reflection_quality", q);
+            SetGfxComboValue("water_quality", q);
+            SetGfxComboValue("volumetrics_quality", "medium");
+            SetGfxComboValue("particle_quality", q);
+            SetGfxComboValue("grass_lod", "1");
+            SetGfxComboValue("async_compute_enabled", "default");
+
+            SaveAdvancedGraphicsToIni(true);
+            AppendLog("[Graficos] Preset recomendado aplicado para " + _hw.GpuName + " (" + _hw.VramGb.ToString("0.0") + " GB VRAM).");
+        }
+
+        private void ResetAdvancedGraphics()
+        {
+            foreach (var kv in _gfxCombos)
+                SetGfxComboValue(kv.Key, "default");
+            SaveAdvancedGraphicsToIni(true);
+            AppendLog("[Graficos] Todas as opcoes restauradas para 'default' (valores originais do jogo).");
+        }
+
+        private void OpenSettingsIniFile()
+        {
+            string iniPath = ResolveActiveSettingsIniPath();
+            if (!File.Exists(iniPath)) SaveAdvancedGraphicsToIni(false);
+            try { Process.Start(new ProcessStartInfo(iniPath) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show("Nao foi possivel abrir o settings.ini: " + ex.Message, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        private void PopulateLocalDiagnostics()
+        {
+            if (_txtRadarLog == null) return;
+            var sb = new StringBuilder();
+            sb.AppendLine("=== DIAGNOSTICO LOCAL DO PC & EMULADORES (v" + Program.AppVersion + ") ===");
+            sb.AppendLine(string.Format("GPU DXGI      : {0} ({1:0.0} GB VRAM | {2})", _hw.GpuName, _hw.VramGb, _hw.GpuArch));
+            sb.AppendLine(string.Format("RAM / Virtual : {0:0.0} GB RAM | {1:0.0} GB Commit (Pagefile)", _hw.RamGb, _hw.CommitLimitGb));
+            sb.AppendLine(string.Format("CPU / GPU Sys : {0} threads | TDRDelay={1}s | HAGS={2}", _hw.CpuThreads, _hw.TdrDelay, _hw.HagsEnabled ? "ON" : "OFF"));
+            sb.AppendLine("Repo GitHub   : " + Program.GitHubReleasesUrl);
+            sb.AppendLine("");
+            sb.AppendLine("--- Emuladores & Mods Instalados Localmente ---");
+            sb.AppendLine("LarpCity      : " + (File.Exists(_larpCityExe) ? "OK  (" + _larpCityExe + ")" : "Ausente"));
+            sb.AppendLine("larp-amd      : " + (File.Exists(_larpAmdExe) ? "OK  (" + _larpAmdExe + ")" : "Ausente"));
+            sb.AppendLine("VODKA         : " + (File.Exists(_vodkaExe) ? "OK  (" + _vodkaExe + ")" : "Ausente"));
+            sb.AppendLine("Darner        : " + (File.Exists(_darnerExe) ? "OK  (" + _darnerExe + ")" : "Ausente"));
+            sb.AppendLine("Nextena       : " + (File.Exists(_nextenaExe) ? "OK  (" + _nextenaExe + ")" : "Ausente"));
+            sb.AppendLine("MarketEmpire  : " + (File.Exists(_marketEmpireExe) ? "OK  (v3.1)" : "Ausente"));
+            sb.AppendLine("VISE Core     : " + (File.Exists(Path.Combine(_binDir, "vise", "vise_core.dll")) ? "OK  (v0.5.0)" : "Ausente"));
+            sb.AppendLine("hdr-larp      : " + (File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64")) ? "OK  (v1.3.0)" : "Ausente"));
+            _txtRadarLog.Text = sb.ToString();
+        }
+
+        private void CheckLauncherUpdateAsync(bool silent)
+        {
+            if (_checkingUpdate) return;
+            _checkingUpdate = true;
+            if (_btnUpdCheck != null) _btnUpdCheck.Enabled = false;
+            if (_btnHeaderUpdate != null)
+            {
+                _btnHeaderUpdate.Text = "Checando GitHub...";
+                _btnHeaderUpdate.ForeColor = AccentCyan;
+            }
+            if (!silent && _lblUpdStatus != null)
+            {
+                _lblUpdStatus.Text = "Consultando GitHub Releases (" + Program.GitHubRepo + ")...";
+                _lblUpdStatus.ForeColor = AccentCyan;
+            }
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                GitHubReleaseInfo info = GitHubUpdater.FetchLatestRelease(Program.GitHubRepo);
+                if (IsDisposed || !IsHandleCreated) return;
+                try
+                {
+                    BeginInvoke((Action)(() => ApplyUpdateCheckResult(info, silent)));
+                }
+                catch { }
+            });
+        }
+
+        private void ApplyUpdateCheckResult(GitHubReleaseInfo info, bool silent)
+        {
+            _checkingUpdate = false;
+            if (_btnUpdCheck != null) _btnUpdCheck.Enabled = true;
+            _latestRelease = info;
+
+            if (info == null || !info.Success)
+            {
+                string err = (info != null && !string.IsNullOrEmpty(info.Error)) ? info.Error : "Sem conexao com GitHub.";
+                if (_btnHeaderUpdate != null)
+                {
+                    _btnHeaderUpdate.Text = "GitHub: Offline";
+                    _btnHeaderUpdate.ForeColor = TextMuted;
+                }
+                if (_lblUpdStatus != null)
+                {
+                    _lblUpdStatus.Text = "⚠ Nao foi possivel verificar atualizacoes: " + err;
+                    _lblUpdStatus.ForeColor = StatusAmber;
+                }
+                if (!silent) AppendLog("[Update] Falha ao consultar GitHub: " + err);
+                return;
+            }
+
+            bool hasNewer = GitHubUpdater.IsNewerVersion(info.TagName, Program.AppVersion);
+            string dateStr = !string.IsNullOrEmpty(info.PublishedAt) && info.PublishedAt.Length >= 10
+                ? info.PublishedAt.Substring(0, 10)
+                : "";
+
+            if (hasNewer)
+            {
+                if (_btnHeaderUpdate != null)
+                {
+                    _btnHeaderUpdate.Text = "⬆ Nova Versao " + info.TagName + "!";
+                    _btnHeaderUpdate.BackColor = Color.FromArgb(88, 52, 18);
+                    _btnHeaderUpdate.ForeColor = StatusAmber;
+                    _btnHeaderUpdate.FlatAppearance.BorderColor = StatusAmber;
+                }
+                if (_lblUpdStatus != null)
+                {
+                    _lblUpdStatus.Text = string.Format("⬆ ATUALIZACAO DISPONIVEL: {0} (voce esta na v{1})  •  {2}", info.TagName, Program.AppVersion, dateStr);
+                    _lblUpdStatus.ForeColor = StatusAmber;
+                }
+                if (_btnUpdDownload != null)
+                {
+                    _btnUpdDownload.Enabled = true;
+                    _btnUpdDownload.Text = !string.IsNullOrEmpty(info.ExeDownloadUrl)
+                        ? "⬇ Baixar e Atualizar para " + info.TagName
+                        : "🌐 Baixar " + info.TagName + " no GitHub";
+                }
+                AppendLog("[Update] Nova versao encontrada no GitHub: " + info.TagName + " -> abra a aba 'Atualizacoes & PC'.");
+            }
+            else
+            {
+                if (_btnHeaderUpdate != null)
+                {
+                    _btnHeaderUpdate.Text = "✔ v" + Program.AppVersion + " Atualizado";
+                    _btnHeaderUpdate.BackColor = Color.FromArgb(18, 48, 42);
+                    _btnHeaderUpdate.ForeColor = AccentGreen;
+                    _btnHeaderUpdate.FlatAppearance.BorderColor = AccentGreen;
+                }
+                if (_lblUpdStatus != null)
+                {
+                    _lblUpdStatus.Text = string.Format("✔ Voce ja esta na versao mais recente (v{0}  |  Release GitHub: {1}  {2})", Program.AppVersion, info.TagName, dateStr);
+                    _lblUpdStatus.ForeColor = AccentGreen;
+                }
+                if (_btnUpdDownload != null)
+                {
+                    _btnUpdDownload.Enabled = !string.IsNullOrEmpty(info.ExeDownloadUrl);
+                    _btnUpdDownload.Text = "↻ Rebaixar EXE (" + info.TagName + ")";
+                }
+                if (!silent) AppendLog("[Update] Launcher atualizado (v" + Program.AppVersion + " | GitHub: " + info.TagName + ").");
+            }
+
+            if (_txtUpdNotes != null)
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("Release : " + info.TagName + (string.IsNullOrEmpty(info.Title) ? "" : " — " + info.Title));
+                sb.AppendLine("Link    : " + (string.IsNullOrEmpty(info.HtmlUrl) ? Program.GitHubReleasesUrl : info.HtmlUrl));
+                sb.AppendLine("EXE     : " + (string.IsNullOrEmpty(info.ExeDownloadUrl) ? "(baixar manualmente pela pagina da Release)" : info.ExeDownloadUrl));
+                sb.AppendLine("--------------------------------------------------------------------");
+                sb.AppendLine(string.IsNullOrEmpty(info.Body) ? "(Sem notas adicionais nesta release.)" : info.Body);
+                _txtUpdNotes.Text = sb.ToString();
+            }
+        }
+
+        private void StartSelfUpdateDownload()
+        {
+            if (_gameProcess != null && !_gameProcess.HasExited)
+            {
+                MessageBox.Show("Feche o jogo antes de atualizar o launcher.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (_latestRelease == null || !_latestRelease.Success)
+            {
+                CheckLauncherUpdateAsync(false);
+                return;
+            }
+            if (string.IsNullOrEmpty(_latestRelease.ExeDownloadUrl))
+            {
+                string url = !string.IsNullOrEmpty(_latestRelease.HtmlUrl) ? _latestRelease.HtmlUrl : Program.GitHubReleasesUrl;
+                try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+                return;
+            }
+
+            var ans = MessageBox.Show(
+                string.Format("Baixar e instalar {0} agora?\n\nApenas o executavel Menyoo_Instant_Launcher.exe sera substituido.\nSeus saves, caches, mods e settings.ini serao preservados.", _latestRelease.TagName),
+                "Atualizacao Automatica", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (ans != DialogResult.Yes) return;
+
+            _btnUpdDownload.Enabled = false;
+            _btnUpdCheck.Enabled = false;
+            _lblUpdStatus.Text = "⬇ Baixando " + _latestRelease.TagName + " do GitHub...";
+            _lblUpdStatus.ForeColor = AccentCyan;
+
+            string downloadUrl = _latestRelease.ExeDownloadUrl;
+            string curExe = Application.ExecutablePath;
+            string newExe = curExe + ".new";
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                string err = null;
+                try
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                        wc.DownloadFile(downloadUrl, newExe);
+                    }
+                    var fi = new FileInfo(newExe);
+                    if (!fi.Exists || fi.Length < 40960)
+                    {
+                        throw new Exception("Arquivo baixado incompleto ou invalido.");
+                    }
+                    byte[] hdr = new byte[2];
+                    using (var fs = File.OpenRead(newExe)) fs.Read(hdr, 0, 2);
+                    if (hdr[0] != (byte)'M' || hdr[1] != (byte)'Z')
+                    {
+                        throw new Exception("Assinatura PE/EXE invalida no download.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    err = ex.Message;
+                    try { if (File.Exists(newExe)) File.Delete(newExe); } catch { }
+                }
+
+                if (IsDisposed || !IsHandleCreated) return;
+                BeginInvoke((Action)(() =>
+                {
+                    if (!string.IsNullOrEmpty(err))
+                    {
+                        _btnUpdDownload.Enabled = true;
+                        _btnUpdCheck.Enabled = true;
+                        _lblUpdStatus.Text = "✖ Falha no download: " + err;
+                        _lblUpdStatus.ForeColor = StatusAmber;
+                        MessageBox.Show("Erro ao baixar atualizacao:\n" + err, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        return;
+                    }
+
+                    try
+                    {
+                        string batPath = Path.Combine(Path.GetTempPath(), "menyoo_launcher_upd_" + Process.GetCurrentProcess().Id + ".cmd");
+                        string bat =
+                            "@echo off\r\n" +
+                            "ping 127.0.0.1 -n 3 >nul\r\n" +
+                            "move /Y \"" + newExe + "\" \"" + curExe + "\" >nul\r\n" +
+                            "start \"\" \"" + curExe + "\"\r\n" +
+                            "del \"%~f0\" >nul 2>&1\r\n";
+                        File.WriteAllText(batPath, bat, Encoding.Default);
+                        Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + batPath + "\"")
+                        {
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        });
+                        SaveSettings();
+                        Application.Exit();
+                    }
+                    catch (Exception ex)
+                    {
+                        _btnUpdDownload.Enabled = true;
+                        _btnUpdCheck.Enabled = true;
+                        MessageBox.Show("Erro ao aplicar atualizacao: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }));
+            });
+        }
+
+        private void CheckEmulatorVersionsAsync()
+        {
+            if (_checkingRadar) return;
+            _checkingRadar = true;
+            _btnRadarCheck.Enabled = false;
+            _txtRadarLog.Text = "Consultando versoes mais recentes nos repositorios oficiais (GitHub/Gitea)...";
+
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("=== RADAR UPSTREAM DE EMULADORES & MODS (" + DateTime.Now.ToString("dd/MM/yyyy HH:mm") + ") ===");
+                sb.AppendLine("");
+
+                var githubTargets = new[]
+                {
+                    Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
+                    Tuple.Create("larp-amd (Radeon)", "LarpAmd/larp-amd", "amd-4.7.2"),
+                    Tuple.Create("Darner", "DarnerApp/Darner", "v2026.12.12.03"),
+                    Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.5.0"),
+                    Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
+                    Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.3.0")
+                };
+
+                foreach (var t in githubTargets)
+                {
+                    var rel = GitHubUpdater.FetchLatestRelease(t.Item2);
+                    string remote = (rel != null && rel.Success) ? rel.TagName : ("erro: " + (rel != null ? rel.Error : "offline"));
+                    sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", t.Item1, t.Item3, remote));
+                }
+
+                string vodkaTag = GitHubUpdater.FetchGiteaLatestTag("https://git.vodka-emu.org/api/v1/repos/vodka/vodka/releases/latest");
+                sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", "VODKA Emulator", "v0.7.0", string.IsNullOrEmpty(vodkaTag) ? "indisponivel" : vodkaTag));
+                sb.AppendLine("");
+                sb.AppendLine("Dica: Versoes upstream novas podem ser integradas atualizando as pastas em Downloads\\Larp, Downloads\\Vodka ou bin\\.");
+
+                if (IsDisposed || !IsHandleCreated) return;
+                BeginInvoke((Action)(() =>
+                {
+                    _checkingRadar = false;
+                    _btnRadarCheck.Enabled = true;
+                    _txtRadarLog.Text = sb.ToString();
+                }));
+            });
         }
 
         private void ApplyAutoConfig(bool announce)
         {
-            _cmbRuntime.SelectedIndex = 0; // Auto: Nextena for AMD/Intel, Darner for NVIDIA
+            if (_hw.IsAmd && File.Exists(_larpCityExe))
+                _cmbRuntime.SelectedIndex = RT_LARPCITY;
+            else if (_hw.IsAmd && File.Exists(_larpAmdExe))
+                _cmbRuntime.SelectedIndex = RT_LARP_AMD;
+            else
+                _cmbRuntime.SelectedIndex = RT_AUTO;
+
             _cmbConsole.SelectedIndex = _hw.RecommendSeriesX() ? 1 : 0;
             _cmbDisplay.SelectedIndex = 0;
-            _cmbPsoBudget.SelectedIndex = 0; // 8 ms after 300-frame warmup
+            _cmbPsoBudget.SelectedIndex = 0; // 8 ms
             int pt = _hw.RecommendPreloadThreads();
             _cmbWorkers.SelectedIndex = pt >= 6 ? 2 : (pt >= 4 ? 1 : 0);
             _cmbVrs.SelectedIndex = 0; // Off by default
@@ -789,38 +1976,155 @@ namespace MenyooInstantLauncher
             _chkAmdWave32.Checked = _hw.IsAmd && !_hw.IsAmdRdna4;
             _chkRayTracing.Checked = _hw.IsNvidia && _hw.VramGb >= 12.0;
 
-            _chkMenyoo.Checked = true;
+            _cmbModMenu.SelectedIndex = MOD_MENYOO_ONLY;
             _cmbHotkey.SelectedIndex = 0; // F8
             _cmbLanguage.SelectedIndex = 0; // pt-BR
+            UpdateModMenuUi();
 
             if (announce)
             {
-                AppendLog("[Auto-Config] Aplicado perfil Instant-Start: " + _hw.RecommendSummary());
+                AppendLog("[Auto-Config] Aplicado perfil otimizado: " + _hw.RecommendSummary());
             }
+        }
+
+        private bool IsMenyooActive()
+        {
+            int m = _cmbModMenu != null ? _cmbModMenu.SelectedIndex : MOD_MENYOO_ONLY;
+            return m == MOD_MENYOO_ONLY || m == MOD_MENYOO_PLUS_VISE_SCRIPTS;
+        }
+
+        private void UpdateModMenuUi()
+        {
+            if (_cmbModMenu == null) return;
+            bool menyooOn = IsMenyooActive();
+            _cmbHotkey.Enabled = menyooOn;
+            _cmbLanguage.Enabled = menyooOn;
+
+            switch (_cmbModMenu.SelectedIndex)
+            {
+                case MOD_MENYOO_ONLY:
+                    _lblModHint.Text = "Apenas Menyoo v4.1.2 (Kerosene/VISE desativados) — MarketEmpire v3.1 ativo.";
+                    break;
+                case MOD_KEROSENE_ONLY:
+                    _lblModHint.Text = "Apenas Kerosene via ViceHook (Menyoo desativado — zero conflito).";
+                    break;
+                case MOD_VISE_ONLY:
+                    _lblModHint.Text = "Apenas VISE v0.5.0 Menu + Luau + VFS + DualSense (Menyoo desativado).";
+                    break;
+                case MOD_MENYOO_PLUS_VISE_SCRIPTS:
+                    _lblModHint.Text = "Menyoo v4.1.2 + VISE v0.5.0 Luau/VFS (vise-menu.asi desativado).";
+                    break;
+                default:
+                    _lblModHint.Text = "Todos os mod menus desativados (apenas jogo + MediaRadio).";
+                    break;
+            }
+            UpdateShortcutText();
         }
 
         private void UpdateRuntimeUi()
         {
-            bool custom = _cmbRuntime.SelectedIndex == 3;
+            int idx = _cmbRuntime.SelectedIndex;
+            bool custom = idx == RT_CUSTOM;
             _txtCustomRuntime.Enabled = custom;
             _btnBrowseRuntime.Enabled = custom;
+
+            if (idx == RT_LARPCITY)
+            {
+                _txtCustomRuntime.Text = _larpCityExe;
+                _lblRtHint.Text = File.Exists(_larpCityExe)
+                    ? "LarpCity v1.3.1-amd pronto (F10 PT-BR, FSR 3.1/FG, Menyoo v4.1.2 + MarketEmpire v3.1)."
+                    : "LarpCity nao encontrado em Downloads\\Larp\\bin\\larp.exe.";
+            }
+            else if (idx == RT_LARP_AMD)
+            {
+                _txtCustomRuntime.Text = _larpAmdExe;
+                _lblRtHint.Text = File.Exists(_larpAmdExe)
+                    ? "larp-amd v4.7.2 pronto (AMD Radeon dedicado, HDR10, Compiler Guard + Menyoo v4.1.2)."
+                    : "larp-amd nao encontrado em Downloads\\larp-amd-fix-4.7.2\\bin\\larp.exe.";
+            }
+            else if (idx == RT_VODKA)
+            {
+                _txtCustomRuntime.Text = _vodkaExe;
+                if (!File.Exists(_vodkaExe))
+                    _lblRtHint.Text = "VODKA nao encontrado em Downloads\\Vodka\\vodka.exe.";
+                else if (_hw.IsAmd)
+                    _lblRtHint.Text = "VODKA v0.7.0 pronto! Suporte experimental AMD Radeon (cache_vodka + salvaguarda shader + F9/F10 + FOV).";
+                else
+                    _lblRtHint.Text = "VODKA v0.7.0 pronto (F10 Menu, F9 HUD, FOV 1a pessoa, saves em 2o plano + Menyoo v4.1.2).";
+            }
+            else if (idx == RT_DARNER)
+            {
+                _lblRtHint.Text = "Darner v2026.12.12.03 (Zero Preload portatil DARNER_HOME, DualSense, DLSS/FSR, menu F1).";
+            }
+            else if (idx == RT_NEXTENA)
+            {
+                _lblRtHint.Text = "Nextena v1.2.0 (Zero Preload + Fast LIFO Texture Streaming + Non-Blocking Texture Refresh + VRS).";
+            }
+            else if (idx == RT_AUTO)
+            {
+                _lblRtHint.Text = "Auto: usa Nextena v1.2.0 em AMD/Intel e Darner v2026.12.12.03 em NVIDIA RTX (compilacao sob demanda).";
+            }
+            else
+            {
+                _lblRtHint.Text = "Selecione qualquer executavel compativel (Larp, larp-amd, Darner, Nextena, VIctory, Vodka ou Nerr).";
+            }
+            UpdateShortcutText();
         }
 
-        private string ResolveRuntimeExe(out bool isDarner, out bool isNextena)
+        private void UpdateLeonidaModsStatus()
+        {
+            bool hasMePlugin = File.Exists(Path.Combine(_binDir, "menyooStuff", "plugins", "MarketEmpireSensor.dll")) ||
+                               File.Exists(_marketEmpireSensorSrc);
+            bool hasMeApp = File.Exists(_marketEmpireExe);
+            bool hasRadioDll = File.Exists(Path.Combine(_rootDir, "mods", "MediaRadioSensor.dll"));
+            bool hasRadioApp = File.Exists(_mediaRadioExe);
+            bool hasIcons = File.Exists(_iconsInstallerExe);
+            bool hasVise = File.Exists(Path.Combine(_binDir, "vise", "vise_core.dll"));
+            bool hasHdr = File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64"));
+
+            _btnMarketEmpire.Enabled = hasMeApp;
+            _btnMediaRadio.Enabled = hasRadioApp;
+            _btnIconsMod.Enabled = hasIcons;
+
+            string meTag = hasMePlugin ? "MarketEmpire v3.1 ✔" : "MarketEmpire (off)";
+            string radioTag = hasRadioDll ? "MediaRadio ✔" : "MediaRadio (off)";
+            string extraTag = (hasVise ? "VISE 0.5.0 ✔" : "VISE (off)") + (hasHdr ? " • hdr-larp 1.3.0" : "");
+            _lblLeonidaMods.Text = string.Format("Leonida: {0} • {1}\nExtras: {2}", meTag, radioTag, extraTag);
+        }
+
+        private string ResolveRuntimeExe(out bool isDarner, out bool isNextena, out bool isLarp)
         {
             isDarner = false;
             isNextena = false;
+            isLarp = false;
 
-            if (_cmbRuntime.SelectedIndex == 3)
+            int idx = _cmbRuntime.SelectedIndex;
+            if (idx == RT_LARPCITY)
+            {
+                isLarp = true;
+                return _larpCityExe;
+            }
+            if (idx == RT_LARP_AMD)
+            {
+                isLarp = true;
+                return _larpAmdExe;
+            }
+            if (idx == RT_VODKA)
+            {
+                isLarp = true;
+                return _vodkaExe;
+            }
+            if (idx == RT_CUSTOM)
             {
                 string custom = (_txtCustomRuntime.Text ?? "").Trim().Trim('"');
                 string fn = Path.GetFileName(custom).ToLowerInvariant();
                 isDarner = fn.Contains("darner");
                 isNextena = fn.Contains("victory") || fn.Contains("nextena");
+                isLarp = fn.Contains("larp") || fn.Contains("vodka");
                 return custom;
             }
 
-            bool pickDarner = (_cmbRuntime.SelectedIndex == 2) || (_cmbRuntime.SelectedIndex == 0 && _hw.IsNvidia);
+            bool pickDarner = (idx == RT_DARNER) || (idx == RT_AUTO && _hw.IsNvidia);
             if (pickDarner && File.Exists(_darnerExe))
             {
                 isDarner = true;
@@ -855,31 +2159,325 @@ namespace MenyooInstantLauncher
             catch { }
         }
 
+        private void EnsureLatestMarketEmpireSensor(string menyooStuffDir)
+        {
+            if (!File.Exists(_marketEmpireSensorSrc)) return;
+            try
+            {
+                string pluginsDir = Path.Combine(menyooStuffDir, "plugins");
+                Directory.CreateDirectory(pluginsDir);
+                string dst = Path.Combine(pluginsDir, "MarketEmpireSensor.dll");
+                if (!File.Exists(dst) || File.GetLastWriteTimeUtc(_marketEmpireSensorSrc) > File.GetLastWriteTimeUtc(dst))
+                {
+                    File.Copy(_marketEmpireSensorSrc, dst, true);
+                }
+            }
+            catch { }
+        }
+
+        private static bool HasChainedDxgi(string dir)
+        {
+            return File.Exists(Path.Combine(dir, "button-icons-chain.dll")) ||
+                   File.Exists(Path.Combine(dir, "button-icons-dxgi.dll")) ||
+                   File.Exists(Path.Combine(dir, "dxgi_orig.dll")) ||
+                   File.Exists(Path.Combine(dir, "dxgi_chain.dll")) ||
+                   File.Exists(Path.Combine(dir, "ReShade.ini"));
+        }
+
+        private void ConfigureMenyooProxyState(string runtimeDir, bool enableMenyoo)
+        {
+            string dstDll = Path.Combine(runtimeDir, "dxgi.dll");
+            string dstDisabled = Path.Combine(runtimeDir, "dxgi.dll.menyoo_disabled");
+            bool chained = HasChainedDxgi(runtimeDir);
+
+            if (enableMenyoo)
+            {
+                // Restore standalone Menyoo dxgi.dll if it was previously disabled
+                if (!File.Exists(dstDll) && File.Exists(dstDisabled))
+                {
+                    File.Move(dstDisabled, dstDll);
+                }
+                SyncMenyooToExternalRuntimeDir(runtimeDir);
+            }
+            else
+            {
+                // If not chained with Controller Icons / ReShade, cleanly park standalone dxgi.dll
+                if (!chained && File.Exists(dstDll))
+                {
+                    if (File.Exists(dstDisabled)) File.Delete(dstDisabled);
+                    File.Move(dstDll, dstDisabled);
+                    AppendLog("[Menyoo] Desativado de forma reversivel (dxgi.dll -> dxgi.dll.menyoo_disabled) para evitar sobreposicao.");
+                }
+                else if (chained)
+                {
+                    AppendLog("[Menyoo] Chain DXGI detectada — desativando Menyoo via MENYOO_DX12=0 mantendo Icons/ReShade ativos.");
+                }
+            }
+        }
+
         private void SyncMenyooToExternalRuntimeDir(string runtimeDir)
         {
+            // Always refresh MarketEmpireSensor.dll in local bin\menyooStuff first
+            EnsureLatestMarketEmpireSensor(Path.Combine(_binDir, "menyooStuff"));
             if (string.Equals(runtimeDir.TrimEnd('\\'), _binDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
 
-            string srcDll = Path.Combine(_binDir, "dxgi.dll");
-            string dstDll = Path.Combine(runtimeDir, "dxgi.dll");
-            string dstBak = Path.Combine(runtimeDir, "dxgi.dll.bak");
-            if (File.Exists(srcDll))
+            string srcChainMenyoo = Path.Combine(_binDir, "button-icons-chain.dll");
+            string srcIconsIni    = Path.Combine(_binDir, "larp-button-icons.ini");
+            string srcIconsArt    = Path.Combine(_binDir, "larp-button-icons.art");
+            string srcDll         = Path.Combine(_binDir, "dxgi.dll");
+            if (!File.Exists(srcDll))
+            {
+                string srcDis = Path.Combine(_binDir, "dxgi.dll.menyoo_disabled");
+                if (File.Exists(srcDis)) srcDll = srcDis;
+            }
+
+            // Identify the real Menyoo DLL (if _binDir has Controller Icons installed, real Menyoo is in button-icons-chain.dll!)
+            bool localHasIconsChain = File.Exists(srcChainMenyoo) && new FileInfo(srcChainMenyoo).Length > 1000000;
+            string realMenyooDll = localHasIconsChain ? srcChainMenyoo : srcDll;
+
+            string dstDll        = Path.Combine(runtimeDir, "dxgi.dll");
+            string dstChainDll   = Path.Combine(runtimeDir, "button-icons-chain.dll");
+            string dstBak        = Path.Combine(runtimeDir, "dxgi.dll.bak");
+            bool dstHasChain     = HasChainedDxgi(runtimeDir);
+
+            if (localHasIconsChain && File.Exists(srcDll) && File.Exists(srcIconsIni) && File.Exists(srcIconsArt))
+            {
+                // Sync the COMPLETE Controller Icons + Menyoo v3.4.5 chain together (never copy orphan proxy!)
+                File.Copy(srcDll, dstDll, true);
+                File.Copy(srcChainMenyoo, dstChainDll, true);
+                File.Copy(srcIconsIni, Path.Combine(runtimeDir, "larp-button-icons.ini"), true);
+                File.Copy(srcIconsArt, Path.Combine(runtimeDir, "larp-button-icons.art"), true);
+                AppendLog("[Menyoo v3.4.5 + Icons] Chain completa sincronizada (dxgi.dll + button-icons-chain.dll + config).");
+            }
+            else if (dstHasChain && File.Exists(dstChainDll) && File.Exists(realMenyooDll))
+            {
+                // External runtime already has Controller Icons chain -> keep its dxgi.dll and refresh Menyoo in chain slot
+                File.Copy(realMenyooDll, dstChainDll, true);
+                AppendLog("[Menyoo v3.4.5] Chain DXGI detectada — atualizado button-icons-chain.dll mantendo Icones ativos.");
+            }
+            else if (File.Exists(realMenyooDll) && !dstHasChain)
             {
                 if (File.Exists(dstDll) && !File.Exists(dstBak))
                 {
-                    // Check size to avoid backing up Menyoo's own dxgi.dll over itself
-                    if (new FileInfo(dstDll).Length != new FileInfo(srcDll).Length)
+                    if (new FileInfo(dstDll).Length != new FileInfo(realMenyooDll).Length)
                     {
                         File.Copy(dstDll, dstBak, true);
                     }
                 }
-                File.Copy(srcDll, dstDll, true);
+                File.Copy(realMenyooDll, dstDll, true);
+            }
+            else if (dstHasChain)
+            {
+                AppendLog("[Menyoo v3.4.5] Chain DXGI detectada (Controller Icons / ReShade) — mantendo dxgi.dll encadeado.");
             }
 
             string srcStuff = Path.Combine(_binDir, "menyooStuff");
             string dstStuff = Path.Combine(runtimeDir, "menyooStuff");
             if (Directory.Exists(srcStuff))
             {
-                CopyDirectoryRecursive(srcStuff, dstStuff);
+                SyncMenyooStuffSafe(srcStuff, dstStuff);
+                EnsureLatestMarketEmpireSensor(dstStuff);
+                // Sync hotkey & language into external menyooConfig.ini too
+                string extCfg = Path.Combine(dstStuff, "menyooConfig.ini");
+                if (File.Exists(extCfg)) ApplyMenyooConfigFile(extCfg);
+            }
+        }
+
+        private static void SyncMenyooStuffSafe(string sourceDir, string destDir)
+        {
+            Directory.CreateDirectory(destDir);
+            var preserveUserDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "Vehicles", "Outfits", "Spooner", "Maps", "Screenshots", "Captures", "Loadouts"
+            };
+
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string name = Path.GetFileName(file);
+                if (name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                if (name.Equals("menyooConfig.ini", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(destDir, name))) continue;
+                if (name.Equals("rvas.json", StringComparison.OrdinalIgnoreCase)) continue; // Let Menyoo v3.4.5 use built-in v56 RVAs
+                File.Copy(file, Path.Combine(destDir, name), true);
+            }
+
+            foreach (string sub in Directory.GetDirectories(sourceDir))
+            {
+                string dirName = Path.GetFileName(sub);
+                string dstSub = Path.Combine(destDir, dirName);
+                if (preserveUserDirs.Contains(dirName))
+                {
+                    // Create folder if missing, copy only files that don't overwrite user creations
+                    Directory.CreateDirectory(dstSub);
+                    foreach (string f in Directory.GetFiles(sub))
+                    {
+                        string targetFile = Path.Combine(dstSub, Path.GetFileName(f));
+                        if (!File.Exists(targetFile)) File.Copy(f, targetFile, false);
+                    }
+                }
+                else if (dirName.Equals("plugins", StringComparison.OrdinalIgnoreCase))
+                {
+                    Directory.CreateDirectory(dstSub);
+                    foreach (string f in Directory.GetFiles(sub))
+                    {
+                        string targetFile = Path.Combine(dstSub, Path.GetFileName(f));
+                        if (!File.Exists(targetFile) || File.GetLastWriteTimeUtc(f) >= File.GetLastWriteTimeUtc(targetFile))
+                        {
+                            File.Copy(f, targetFile, true);
+                        }
+                    }
+                }
+                else
+                {
+                    CopyDirectoryRecursive(sub, dstSub);
+                }
+            }
+        }
+
+        private void SyncViceHookAndMods(string runtimeDir, bool isLarp)
+        {
+            string leafDir = Path.GetFileName(runtimeDir.TrimEnd('\\')) ?? "";
+            string runtimeParent = Directory.GetParent(runtimeDir) != null
+                ? Directory.GetParent(runtimeDir).FullName
+                : runtimeDir;
+            string modsBase = leafDir.Equals("bin", StringComparison.OrdinalIgnoreCase) ? runtimeParent : runtimeDir;
+            string targetModsDir = isLarp ? Path.Combine(modsBase, "mods") : Path.Combine(_rootDir, "mods");
+            Directory.CreateDirectory(targetModsDir);
+
+            // Always sync MediaRadioSensor.dll to external Larp runtimes
+            string srcRadio = Path.Combine(_rootDir, "mods", "MediaRadioSensor.dll");
+            if (isLarp && File.Exists(srcRadio))
+            {
+                string dstRadio = Path.Combine(targetModsDir, "MediaRadioSensor.dll");
+                if (!File.Exists(dstRadio) || File.GetLastWriteTimeUtc(srcRadio) > File.GetLastWriteTimeUtc(dstRadio))
+                {
+                    File.Copy(srcRadio, dstRadio, true);
+                }
+            }
+
+            string vhProxySrc = Path.Combine(_binDir, "vicehook", "xinput1_4.dll");
+            string viseSrcDir = Path.Combine(_binDir, "vise");
+            string viseProxySrc = Path.Combine(viseSrcDir, "xinput1_4.dll");
+            string proxyDst = Path.Combine(runtimeDir, "xinput1_4.dll");
+            string proxyDisabled = proxyDst + ".disabled";
+
+            string keroActive = Path.Combine(targetModsDir, "Kerosene.asi");
+            string keroDisabled = keroActive + ".disabled";
+            string vhActive = Path.Combine(targetModsDir, "ViceHook.dll");
+            string vhDisabled = vhActive + ".disabled";
+
+            int mode = _cmbModMenu.SelectedIndex;
+            bool wantKerosene = (mode == MOD_KEROSENE_ONLY);
+            bool wantVise = (mode == MOD_VISE_ONLY || mode == MOD_MENYOO_PLUS_VISE_SCRIPTS);
+            bool wantViseMenu = (mode == MOD_VISE_ONLY);
+
+            if (wantKerosene)
+            {
+                // Restore or copy ViceHook.dll + Kerosene.asi + Kerosene folder
+                if (!File.Exists(vhActive) && File.Exists(vhDisabled)) File.Move(vhDisabled, vhActive);
+                if (!File.Exists(keroActive) && File.Exists(keroDisabled)) File.Move(keroDisabled, keroActive);
+
+                string localVh = Path.Combine(_rootDir, "mods", "ViceHook.dll");
+                string localKero = Path.Combine(_rootDir, "mods", "Kerosene.asi");
+                string localKeroDir = Path.Combine(_rootDir, "mods", "Kerosene");
+                if (!string.Equals(targetModsDir.TrimEnd('\\'), Path.Combine(_rootDir, "mods").TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                {
+                    if (File.Exists(localVh) && !File.Exists(vhActive)) File.Copy(localVh, vhActive, true);
+                    if (File.Exists(localKero) && !File.Exists(keroActive)) File.Copy(localKero, keroActive, true);
+                    if (Directory.Exists(localKeroDir) && !Directory.Exists(Path.Combine(targetModsDir, "Kerosene")))
+                    {
+                        CopyDirectoryRecursive(localKeroDir, Path.Combine(targetModsDir, "Kerosene"));
+                    }
+                }
+
+                if (isLarp)
+                {
+                    if (File.Exists(vhProxySrc)) File.Copy(vhProxySrc, proxyDst, true);
+                }
+                else
+                {
+                    if (File.Exists(proxyDst))
+                    {
+                        if (File.Exists(proxyDisabled)) File.Delete(proxyDisabled);
+                        File.Move(proxyDst, proxyDisabled);
+                    }
+                }
+            }
+            else if (wantVise)
+            {
+                // Disable Kerosene.asi so ViceHook and VISE never double-hook
+                if (File.Exists(keroActive))
+                {
+                    if (File.Exists(keroDisabled)) File.Delete(keroDisabled);
+                    File.Move(keroActive, keroDisabled);
+                }
+                if (Directory.Exists(viseSrcDir) && File.Exists(viseProxySrc))
+                {
+                    File.Copy(viseProxySrc, proxyDst, true);
+                    string viseCore = Path.Combine(viseSrcDir, "vise_core.dll");
+                    if (File.Exists(viseCore)) File.Copy(viseCore, Path.Combine(runtimeDir, "vise_core.dll"), true);
+                    string viseVh = Path.Combine(viseSrcDir, "ViceHook.dll");
+                    if (File.Exists(viseVh)) File.Copy(viseVh, Path.Combine(runtimeDir, "ViceHook.dll"), true);
+                    string viseIniSrc = Path.Combine(viseSrcDir, "vise.ini");
+                    string viseIniDst = Path.Combine(runtimeDir, "vise.ini");
+                    if (File.Exists(viseIniSrc) && !File.Exists(viseIniDst)) File.Copy(viseIniSrc, viseIniDst, false);
+
+                    foreach (string subName in new[] { "profiles", "plugins", "scripts" })
+                    {
+                        string sDir = Path.Combine(viseSrcDir, subName);
+                        string dDir = Path.Combine(runtimeDir, subName);
+                        if (!Directory.Exists(sDir)) continue;
+                        Directory.CreateDirectory(dDir);
+                        CopyDirectoryPreserveExisting(sDir, dDir, subName == "profiles");
+                    }
+
+                    // Toggle vise-menu.asi depending on whether VISE Menu or Menyoo+VISE Scripts was chosen
+                    string viseMenuActive = Path.Combine(runtimeDir, "plugins", "vise-menu.asi");
+                    string viseMenuDisabled = viseMenuActive + ".disabled";
+                    if (wantViseMenu)
+                    {
+                        if (!File.Exists(viseMenuActive) && File.Exists(viseMenuDisabled)) File.Move(viseMenuDisabled, viseMenuActive);
+                        AppendLog("[VISE v0.3.2] Menu + Luau + VFS ativos (Menyoo e Kerosene desativados).");
+                    }
+                    else
+                    {
+                        if (File.Exists(viseMenuActive))
+                        {
+                            if (File.Exists(viseMenuDisabled)) File.Delete(viseMenuDisabled);
+                            File.Move(viseMenuActive, viseMenuDisabled);
+                        }
+                        AppendLog("[VISE v0.3.2] Modo Scripts/VFS ativo (vise-menu.asi desativado para nao sobrepor o Menyoo).");
+                    }
+                }
+            }
+            else
+            {
+                // Menyoo-only or None: cleanly disable xinput1_4.dll proxy & Kerosene.asi (reversible!)
+                if (File.Exists(proxyDst))
+                {
+                    if (File.Exists(proxyDisabled)) File.Delete(proxyDisabled);
+                    File.Move(proxyDst, proxyDisabled);
+                }
+                if (File.Exists(keroActive))
+                {
+                    if (File.Exists(keroDisabled)) File.Delete(keroDisabled);
+                    File.Move(keroActive, keroDisabled);
+                }
+            }
+        }
+
+        private static void CopyDirectoryPreserveExisting(string sourceDir, string destDir, bool overwrite)
+        {
+            Directory.CreateDirectory(destDir);
+            foreach (string file in Directory.GetFiles(sourceDir))
+            {
+                string name = Path.GetFileName(file);
+                if (name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                string dst = Path.Combine(destDir, name);
+                if (overwrite || !File.Exists(dst)) File.Copy(file, dst, true);
+            }
+            foreach (string sub in Directory.GetDirectories(sourceDir))
+            {
+                CopyDirectoryPreserveExisting(sub, Path.Combine(destDir, Path.GetFileName(sub)), overwrite);
             }
         }
 
@@ -960,12 +2558,33 @@ namespace MenyooInstantLauncher
 
         private void UpdateShortcutText()
         {
-            string keyName = _chkMenyoo.Checked && _cmbHotkey.SelectedIndex >= 0
+            string keyName = IsMenyooActive() && _cmbHotkey.SelectedIndex >= 0
                 ? HotkeyItems[_cmbHotkey.SelectedIndex].Item1.Split(' ')[0]
-                : "OFF";
+                : "";
+            bool isLarp = _cmbRuntime.SelectedIndex == RT_LARPCITY || _cmbRuntime.SelectedIndex == RT_LARP_AMD || _cmbRuntime.SelectedIndex == RT_VODKA;
+            string cfgKey = isLarp ? "F10 = Larp (PT-BR)" : "F1 = Config";
+            string menuHint;
+            switch (_cmbModMenu != null ? _cmbModMenu.SelectedIndex : MOD_MENYOO_ONLY)
+            {
+                case MOD_MENYOO_ONLY:
+                    menuHint = keyName + " / RB+Baixo = Menyoo v4.1.2";
+                    break;
+                case MOD_KEROSENE_ONLY:
+                    menuHint = "F4 / RB+Esq = Kerosene v0.10.1";
+                    break;
+                case MOD_VISE_ONLY:
+                    menuHint = "F4 / L1+Dir = VISE v0.5.0";
+                    break;
+                case MOD_MENYOO_PLUS_VISE_SCRIPTS:
+                    menuHint = keyName + " / RB+Baixo = Menyoo v4.1.2 (+ VISE 0.5.0)";
+                    break;
+                default:
+                    menuHint = "Mod Menu: OFF";
+                    break;
+            }
             _lblShortcuts.Text = string.Format(
-                "ATALHOS:   {0} / RB+Esq = Menyoo   |   F1 = Menu Config (Darner/VIctory)   |   F3 = Stats   |   Alt+Enter = Tela Cheia",
-                keyName);
+                "ATALHOS:   {0}   |   {1}   |   F6/F7 = MarketEmpire   |   Alt+Enter = Tela Cheia",
+                menuHint, cfgKey);
         }
 
         private static string ResolveTitleExe(string inputPath, out string titleDir)
@@ -1038,19 +2657,20 @@ namespace MenyooInstantLauncher
             if (!File.Exists(_launcherIniPath)) return;
             try
             {
+                int savedRt = -1;
+                string savedCustom = "";
+                bool isV2 = false;
+
                 foreach (string rawLine in File.ReadAllLines(_launcherIniPath))
                 {
                     int eq = rawLine.IndexOf('=');
                     if (eq <= 0) continue;
                     string k = rawLine.Substring(0, eq).Trim().ToLowerInvariant();
                     string v = rawLine.Substring(eq + 1).Trim();
-                    if (k == "runtime")
-                    {
-                        int idx;
-                        if (int.TryParse(v, out idx) && idx >= 0 && idx < _cmbRuntime.Items.Count) _cmbRuntime.SelectedIndex = idx;
-                    }
+                    if (k == "schema" && v == "2") isV2 = true;
+                    else if (k == "runtime") int.TryParse(v, out savedRt);
                     else if (k == "title_exe" && !string.IsNullOrEmpty(v)) _txtGameDir.Text = v;
-                    else if (k == "custom_runtime") _txtCustomRuntime.Text = v;
+                    else if (k == "custom_runtime") savedCustom = v;
                     else if (k == "console") _cmbConsole.SelectedIndex = (v == "series-x") ? 1 : 0;
                     else if (k == "display") _cmbDisplay.SelectedIndex = (v == "borderless") ? 1 : 0;
                     else if (k == "pso_budget") _cmbPsoBudget.SelectedIndex = (v == "16") ? 1 : ((v == "0") ? 2 : 0);
@@ -1059,7 +2679,12 @@ namespace MenyooInstantLauncher
                     else if (k == "skip_intro") _chkSkipIntro.Checked = (v != "0");
                     else if (k == "amd_wave32") _chkAmdWave32.Checked = (v == "1");
                     else if (k == "ray_tracing") _chkRayTracing.Checked = (v == "1");
-                    else if (k == "menyoo") _chkMenyoo.Checked = (v != "0");
+                    else if (k == "mod_menu")
+                    {
+                        int mm;
+                        if (int.TryParse(v, out mm) && mm >= 0 && mm < _cmbModMenu.Items.Count) _cmbModMenu.SelectedIndex = mm;
+                    }
+                    else if (k == "menyoo" && v == "0") _cmbModMenu.SelectedIndex = MOD_NONE;
                     else if (k == "hotkey")
                     {
                         for (int i = 0; i < HotkeyItems.Length; i++)
@@ -1068,9 +2693,50 @@ namespace MenyooInstantLauncher
                     else if (k == "language")
                     {
                         for (int i = 0; i < LanguageItems.Length; i++)
-                            if (LanguageItems[i].Item2.Equals(v, StringComparison.OrdinalIgnoreCase)) _cmbLanguage.SelectedIndex = i;
+                            if (LanguageItems[i].Item2.Equals(v, StringComparison.OrdinalIgnoreCase) ||
+                                LanguageItems[i].Item2.StartsWith(v + "-", StringComparison.OrdinalIgnoreCase))
+                                _cmbLanguage.SelectedIndex = i;
                     }
                 }
+
+                _txtCustomRuntime.Text = savedCustom;
+                if (savedRt >= 0)
+                {
+                    if (!isV2 && savedRt == 3)
+                    {
+                        // Migrate v1.0 custom runtime cleanly to new v2.0 dedicated Larp slots
+                        string low = savedCustom.ToLowerInvariant();
+                        if (low.Contains(@"\larp\bin\larp.exe") && File.Exists(_larpCityExe))
+                            _cmbRuntime.SelectedIndex = RT_LARPCITY;
+                        else if (low.Contains("larp-amd") && File.Exists(_larpAmdExe))
+                            _cmbRuntime.SelectedIndex = RT_LARP_AMD;
+                        else
+                            _cmbRuntime.SelectedIndex = RT_CUSTOM;
+                    }
+                    else if (savedRt < _cmbRuntime.Items.Count)
+                    {
+                        _cmbRuntime.SelectedIndex = savedRt;
+                    }
+                }
+                UpdateModMenuUi();
+            }
+            catch { }
+        }
+
+        private void ApplyMenyooConfigFile(string cfgPath)
+        {
+            if (!File.Exists(cfgPath)) return;
+            try
+            {
+                string hotkeyVk = _cmbHotkey.SelectedIndex >= 0 ? HotkeyItems[_cmbHotkey.SelectedIndex].Item2 : "119";
+                string langCode = _cmbLanguage.SelectedIndex >= 0 ? LanguageItems[_cmbLanguage.SelectedIndex].Item2 : "pt-BR";
+                string ini = File.ReadAllText(cfgPath, Encoding.UTF8);
+                ini = Regex.Replace(ini, @"(?m)^open_key\s*=.*$", "open_key = " + hotkeyVk);
+                if (Regex.IsMatch(ini, @"(?m)^language\s*="))
+                    ini = Regex.Replace(ini, @"(?m)^language\s*=.*$", "language = " + langCode);
+                else
+                    ini = ini.TrimEnd() + Environment.NewLine + Environment.NewLine + "[ui]" + Environment.NewLine + "language = " + langCode + Environment.NewLine;
+                File.WriteAllText(cfgPath, ini, Encoding.UTF8);
             }
             catch { }
         }
@@ -1091,6 +2757,7 @@ namespace MenyooInstantLauncher
             string langCode = _cmbLanguage.SelectedIndex >= 0 ? LanguageItems[_cmbLanguage.SelectedIndex].Item2 : "pt-BR";
 
             var sb = new StringBuilder();
+            sb.AppendLine("schema=2");
             if (!string.IsNullOrEmpty(resolvedExe)) sb.AppendLine("title_exe=" + resolvedExe);
             sb.AppendLine("runtime=" + _cmbRuntime.SelectedIndex);
             sb.AppendLine("custom_runtime=" + (_txtCustomRuntime.Text ?? "").Trim());
@@ -1102,24 +2769,77 @@ namespace MenyooInstantLauncher
             sb.AppendLine("skip_intro=" + (_chkSkipIntro.Checked ? "1" : "0"));
             sb.AppendLine("amd_wave32=" + (_chkAmdWave32.Checked ? "1" : "0"));
             sb.AppendLine("ray_tracing=" + (_chkRayTracing.Checked ? "1" : "0"));
-            sb.AppendLine("menyoo=" + (_chkMenyoo.Checked ? "1" : "0"));
+            sb.AppendLine("mod_menu=" + _cmbModMenu.SelectedIndex);
             sb.AppendLine("hotkey=" + hotkeyVk);
             sb.AppendLine("language=" + langCode);
             try { File.WriteAllText(_launcherIniPath, sb.ToString(), Encoding.UTF8); } catch { }
 
-            if (File.Exists(_menyooConfigPath))
+            ApplyMenyooConfigFile(_menyooConfigPath);
+        }
+
+        private void OnLaunchMarketEmpireClick(object sender, EventArgs e)
+        {
+            if (!File.Exists(_marketEmpireExe))
             {
-                try
+                MessageBox.Show("MarketEmpire.exe nao encontrado em:\n" + _marketEmpireExe, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(_marketEmpireExe)
                 {
-                    string ini = File.ReadAllText(_menyooConfigPath, Encoding.UTF8);
-                    ini = Regex.Replace(ini, @"(?m)^open_key\s*=.*$", "open_key = " + hotkeyVk);
-                    if (Regex.IsMatch(ini, @"(?m)^language\s*="))
-                        ini = Regex.Replace(ini, @"(?m)^language\s*=.*$", "language = " + langCode);
-                    else
-                        ini = ini.TrimEnd() + Environment.NewLine + Environment.NewLine + "[ui]" + Environment.NewLine + "language = " + langCode + Environment.NewLine;
-                    File.WriteAllText(_menyooConfigPath, ini, Encoding.UTF8);
-                }
-                catch { }
+                    WorkingDirectory = Path.GetDirectoryName(_marketEmpireExe),
+                    UseShellExecute = true
+                });
+                AppendLog("[Leonida] MarketEmpire v3.1 iniciado.");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Erro ao abrir MarketEmpire: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OnLaunchMediaRadioClick(object sender, EventArgs e)
+        {
+            if (!File.Exists(_mediaRadioExe))
+            {
+                MessageBox.Show("MediaRadio_Companion.exe nao encontrado em:\n" + _mediaRadioExe, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(_mediaRadioExe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(_mediaRadioExe),
+                    UseShellExecute = true
+                });
+                AppendLog("[Leonida] MediaRadio (YouTube / Spotify) iniciado.");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Erro ao abrir MediaRadio: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private void OnLaunchIconsModClick(object sender, EventArgs e)
+        {
+            if (!File.Exists(_iconsInstallerExe))
+            {
+                MessageBox.Show("GTA_VI_Button_Icons_Installer.exe nao encontrado em:\n" + _iconsInstallerExe, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            try
+            {
+                Process.Start(new ProcessStartInfo(_iconsInstallerExe)
+                {
+                    WorkingDirectory = Path.GetDirectoryName(_iconsInstallerExe),
+                    UseShellExecute = true
+                });
+                AppendLog("[Icons v0.8.10] Instalador de Icones de Controle aberto (encadeia com Menyoo dxgi.dll).");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Erro ao abrir Instalador de Icones: " + ex.Message, "Erro", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -1146,7 +2866,7 @@ namespace MenyooInstantLauncher
         {
             using (var dlg = new OpenFileDialog())
             {
-                dlg.Title = "Selecione o executavel do emulador (CNF larp.exe, darner.exe ou victory.exe)";
+                dlg.Title = "Selecione o executavel do emulador (larp.exe, darner.exe ou victory.exe)";
                 dlg.Filter = "Emuladores (*.exe)|*.exe";
                 dlg.CheckFileExists = true;
                 if (dlg.ShowDialog(this) == DialogResult.OK)
@@ -1187,7 +2907,7 @@ namespace MenyooInstantLauncher
                     if (p != null && p.ExitCode == 0)
                     {
                         MessageBox.Show("Perfil NVIDIA (" + mb + " MB) aplicado com sucesso!", "Sucesso", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        AppendLog("[NVIDIA] Shader Heap ajustado para " + mb + " MB (darner.exe + nextena_victory.exe).");
+                        AppendLog("[NVIDIA] Shader Heap ajustado para " + mb + " MB.");
                     }
                 }
             }
@@ -1286,7 +3006,6 @@ namespace MenyooInstantLauncher
             string p = pickedPath.Trim().Trim('"').TrimEnd('\\');
 
             var candidates = new List<string>();
-            // Look under <picked>\data\<TitleID>\saves and <picked>\state\<TitleID>\saves
             foreach (string subRootName in new[] { "data", "state" })
             {
                 string subRoot = Path.Combine(p, subRootName);
@@ -1303,7 +3022,6 @@ namespace MenyooInstantLauncher
                     catch { }
                 }
             }
-            // Look under <picked>\<TitleID>\saves
             try
             {
                 foreach (string tidDir in Directory.GetDirectories(p))
@@ -1389,6 +3107,11 @@ namespace MenyooInstantLauncher
                 scanTitleRoot(Path.Combine(localApp, "DexNom Runtime", "state"));
             }
 
+            string downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+            scanTitleRoot(Path.Combine(downloads, "Larp", "data"));
+            scanTitleRoot(Path.Combine(downloads, "larp-amd-fix-4.6.1", "data"));
+            scanTitleRoot(Path.Combine(downloads, "larp-amd-fix-4.5.1", "data"));
+
             try
             {
                 DirectoryInfo parent = Directory.GetParent(_rootDir);
@@ -1402,7 +3125,6 @@ namespace MenyooInstantLauncher
             }
             catch { }
 
-            // Sort by newest actual save file first
             found.Sort((a, b) => GetNewestSaveFileTimeUtc(b).CompareTo(GetNewestSaveFileTimeUtc(a)));
             return found;
         }
@@ -1582,8 +3304,8 @@ namespace MenyooInstantLauncher
                 return;
             }
 
-            bool isDarner, isNextena;
-            string runtimeExe = ResolveRuntimeExe(out isDarner, out isNextena);
+            bool isDarner, isNextena, isLarp;
+            string runtimeExe = ResolveRuntimeExe(out isDarner, out isNextena, out isLarp);
             if (string.IsNullOrEmpty(runtimeExe) || !File.Exists(runtimeExe))
             {
                 MessageBox.Show("Executavel do emulador nao encontrado:\n" + runtimeExe, "Emulador nao encontrado", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -1594,17 +3316,26 @@ namespace MenyooInstantLauncher
             EnsureHighPerformanceGpuPreference(runtimeExe);
 
             string runtimeDir = Path.GetDirectoryName(runtimeExe) ?? _binDir;
-            if (_cmbRuntime.SelectedIndex == 3 && _chkMenyoo.Checked)
+            bool isExternal = !string.Equals(runtimeDir.TrimEnd('\\'), _binDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            bool menyooOn = IsMenyooActive();
+
+            try
             {
-                try
-                {
-                    SyncMenyooToExternalRuntimeDir(runtimeDir);
-                    AppendLog("[Menyoo] dxgi.dll + menyooStuff sincronizados em: " + runtimeDir);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Aviso ao copiar Menyoo para o emulador externo: " + ex.Message, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
+                ConfigureMenyooProxyState(runtimeDir, menyooOn);
+                if (menyooOn && isExternal) AppendLog("[Menyoo v3.4.5] dxgi.dll + menyooStuff + MarketEmpireSensor sincronizados em: " + runtimeDir);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Aviso ao configurar Menyoo: " + ex.Message, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+
+            try
+            {
+                SyncViceHookAndMods(runtimeDir, isLarp);
+            }
+            catch (Exception ex)
+            {
+                AppendLog("[Aviso Mods] " + ex.Message);
             }
 
             string logsDir = Path.Combine(_rootDir, "logs");
@@ -1613,7 +3344,8 @@ namespace MenyooInstantLauncher
             _currentLogPath = Path.Combine(logsDir, string.Format("instant-{0}-{1:yyyyMMdd-HHmmss}.log", mode, DateTime.Now));
 
             _txtLog.Clear();
-            AppendLog(string.Format("Iniciando (Zero Preload): {0} ({1}) | Menyoo={2}", Path.GetFileName(runtimeExe), mode, _chkMenyoo.Checked ? "ON" : "OFF"));
+            string modLabel = _cmbModMenu.SelectedItem != null ? _cmbModMenu.SelectedItem.ToString() : "Menyoo";
+            AppendLog(string.Format("Iniciando: {0} ({1}) | Mod Menu: {2}", Path.GetFileName(runtimeExe), mode, modLabel));
             AppendLog("Log completo: " + _currentLogPath);
 
             try
@@ -1621,6 +3353,10 @@ namespace MenyooInstantLauncher
                 _logWriter = new StreamWriter(_currentLogPath, false, Encoding.UTF8) { AutoFlush = true };
 
                 string cliArgs = string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
+                if (isLarp && _chkSkipIntro.Checked)
+                {
+                    cliArgs += " -- -skipToIIS";
+                }
 
                 var psi = new ProcessStartInfo
                 {
@@ -1634,15 +3370,29 @@ namespace MenyooInstantLauncher
                 };
 
                 string cacheDir = Path.Combine(_rootDir, "cache");
+                bool isVodka = Path.GetFileName(runtimeExe).ToLowerInvariant().Contains("vodka");
+                if (isVodka)
+                {
+                    cacheDir = Path.Combine(_rootDir, "cache_vodka");
+                    Directory.CreateDirectory(cacheDir);
+                }
                 string dataDir = Path.Combine(_rootDir, "data");
-                string fsrDir = Path.Combine(_binDir, "fsr");
-                string dlssDir = Path.Combine(_binDir, "dlss");
+                string rtFsrDir = Path.Combine(runtimeDir, "fsr");
+                string rtDlssDir = Path.Combine(runtimeDir, "dlss");
+                string fsrDir = Directory.Exists(rtFsrDir) ? rtFsrDir : Path.Combine(_binDir, "fsr");
+                string dlssDir = Directory.Exists(rtDlssDir) ? rtDlssDir : Path.Combine(_binDir, "dlss");
                 string workers = _cmbWorkers.SelectedIndex == 1 ? "4" : (_cmbWorkers.SelectedIndex == 2 ? "6" : "2");
                 string psoBudget = _cmbPsoBudget.SelectedIndex == 1 ? "16" : (_cmbPsoBudget.SelectedIndex == 2 ? "0" : "8");
                 string vrs = _cmbVrs.SelectedIndex == 1 ? "1" : (_cmbVrs.SelectedIndex == 2 ? "2" : "0");
                 string winMode = _cmbDisplay.SelectedIndex == 1 ? "borderless" : "windowed";
+                string langCode = _cmbLanguage.SelectedIndex >= 0 ? LanguageItems[_cmbLanguage.SelectedIndex].Item2 : "pt-BR";
+                string larpLang = langCode.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" :
+                                  (langCode.StartsWith("es", StringComparison.OrdinalIgnoreCase) ? "es" :
+                                  (langCode.StartsWith("fr", StringComparison.OrdinalIgnoreCase) ? "fr" :
+                                  (langCode.StartsWith("tr", StringComparison.OrdinalIgnoreCase) ? "tr" :
+                                  (langCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) ? "zh-CN" : "pt-BR"))));
 
-                // 1) Nextena / VIctory on-demand async pipeline env vars (Decision 0007)
+                // 1) Nextena v1.2.0 / VIctory on-demand async pipeline & fast streaming env vars
                 psi.EnvironmentVariables["VICTORY_GAME_DIR"] = gameDir;
                 psi.EnvironmentVariables["VICTORY_CACHE_DIR"] = cacheDir;
                 psi.EnvironmentVariables["VICTORY_DATA_DIR"] = dataDir;
@@ -1651,6 +3401,8 @@ namespace MenyooInstantLauncher
                 psi.EnvironmentVariables["VICTORY_PIPELINE_WAIT_MS"] = psoBudget;
                 psi.EnvironmentVariables["VICTORY_PIPELINE_WORKERS"] = workers;
                 psi.EnvironmentVariables["VICTORY_PORT_PLACE_RETRY"] = "1";
+                psi.EnvironmentVariables["VICTORY_FAST_TEX_STREAM"] = "1";
+                psi.EnvironmentVariables["VICTORY_TEXTURE_NO_WAIT"] = "1";
                 psi.EnvironmentVariables["VICTORY_DSTORAGE_COALESCE"] = "1";
                 psi.EnvironmentVariables["VICTORY_DSTORAGE_STAGING_MB"] = "64";
                 psi.EnvironmentVariables["VICTORY_WINDOW_MODE"] = winMode;
@@ -1673,24 +3425,53 @@ namespace MenyooInstantLauncher
                     psi.EnvironmentVariables["VICTORY_FSR_VERSION"] = _hw.IsAmdRdna4 ? "4" : "3";
                 }
 
-                // 2) Darner portable + on-demand async pipeline env vars (Decision 0007)
+                // 2) Darner v2026.12.08.01 portable + on-demand env vars
                 psi.EnvironmentVariables["DARNER_HOME"] = _rootDir;
                 psi.EnvironmentVariables["DARNER_GAME_DIR"] = gameDir;
                 psi.EnvironmentVariables["DARNER_CACHE_DIR"] = cacheDir;
                 psi.EnvironmentVariables["DARNER_DATA_DIR"] = dataDir;
 
-                // 3) Fallback compatibility if user selects an external Larp runtime
+                // 3) LarpCity v1.3.0-amd & larp-amd v4.6.1 env vars
                 psi.EnvironmentVariables["LARP_GAME_DIR"] = gameDir;
                 psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
                 psi.EnvironmentVariables["LARP_DATA_DIR"] = dataDir;
                 if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["LARP_FSR_PATH"] = fsrDir;
                 if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["LARP_DLSS_PATH"] = dlssDir;
-                psi.EnvironmentVariables["LARP_PIPELINE_WAIT_MS"] = "0";
-                psi.EnvironmentVariables["LARP_LANGUAGE"] = "pt-BR";
+                string rtShaderReplace = Path.Combine(runtimeDir, "shader-replace");
+                if (Directory.Exists(rtShaderReplace)) psi.EnvironmentVariables["LARP_SHADER_REPLACE"] = rtShaderReplace;
+                psi.EnvironmentVariables["LARP_PIPELINE_WAIT_MS"] = psoBudget;
+                psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
+                psi.EnvironmentVariables["LARP_DSTORAGE_WORKERS"] = _hw.RecommendDStorageWorkers().ToString();
+                psi.EnvironmentVariables["LARP_DSTORAGE_STAGING_MB"] = "64";
+                psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = winMode;
+                psi.EnvironmentVariables["LARP_TRAINER"] = "1";
+                psi.EnvironmentVariables["LARP_DS_TRIGGERS"] = "1";
+                psi.EnvironmentVariables["LARP_PROMPTS"] = "auto";
+                psi.EnvironmentVariables["LARP_NO_MODS"] = "0";
+                psi.EnvironmentVariables["LARP_LANGUAGE"] = larpLang;
+                if (_hw.IsAmd)
+                {
+                    psi.EnvironmentVariables["LARP_COMPILER_GUARD"] = "1";
+                    psi.EnvironmentVariables["LARP_BVH_FENCES"] = "1";
+                }
+                if (_chkAmdWave32.Checked)
+                {
+                    psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                    psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
+                }
+                if (isVodka && _hw.IsAmd)
+                {
+                    // VODKA v0.7.0 Experimental Radeon RDNA 2/3 profile: isolated cache + lazy pipelines + safe concurrency
+                    psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "1";
+                    psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "2";
+                    psi.EnvironmentVariables["LARP_PIPELINE_WORKERS"] = "2";
+                    psi.EnvironmentVariables["LARP_IN_WORLD_PIPELINE_WORKERS"] = "1";
+                    AppendLog("[VODKA v0.7.0 / AMD Radeon] Perfil Radeon ativo: cache_vodka isolado + LARP_LAZY_PIPELINES=1 + salvaguarda de compilacao.");
+                }
 
-                // 4) Menyoo DX12 Overlay
-                psi.EnvironmentVariables["MENYOO_DX12"] = _chkMenyoo.Checked ? "1" : "0";
-                psi.EnvironmentVariables["MENYOO_DX12_LIVE_HOOKS"] = _chkMenyoo.Checked ? "1" : "0";
+                // 4) Menyoo DX12 v3.4.5 Overlay
+                psi.EnvironmentVariables["MENYOO_DX12"] = menyooOn ? "1" : "0";
+                psi.EnvironmentVariables["MENYOO_DX12_LIVE_HOOKS"] = menyooOn ? "1" : "0";
                 psi.EnvironmentVariables["MENYOO_DX12_DIR"] = Path.Combine(runtimeDir, "menyooStuff");
 
                 _gameProcess = new Process { StartInfo = psi, EnableRaisingEvents = true };
@@ -1721,7 +3502,8 @@ namespace MenyooInstantLauncher
             }
             if (clean.Contains("build ") || clean.Contains("FSR:") || clean.Contains("DLSS") ||
                 clean.Contains("wave lanes") || clean.Contains("ERROR") || clean.Contains("fps,") ||
-                clean.Contains("pipelines:") || clean.Contains("AMD GPU"))
+                clean.Contains("pipelines:") || clean.Contains("AMD GPU") || clean.Contains("ViceHook") ||
+                clean.Contains("Menyoo"))
             {
                 AppendLog(clean);
             }
@@ -1767,7 +3549,7 @@ namespace MenyooInstantLauncher
         private void SetRunningState(bool running)
         {
             _btnPlay.Enabled = !running;
-            _btnPlay.Text = running ? "●   EM EXECUCAO..." : "▶  INICIAR (SEM PRELOAD)";
+            _btnPlay.Text = running ? "●   EM EXECUCAO..." : "▶  INICIAR JOGO";
             _btnPlay.BackColor = running ? Color.FromArgb(46, 130, 88) : AccentPink;
             _btnBrowse.Enabled = !running;
             _btnImportSave.Enabled = !running;

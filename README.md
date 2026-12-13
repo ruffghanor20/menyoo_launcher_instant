@@ -1,56 +1,59 @@
-# Menyoo Instant Launcher — Zero-Preload DX12 (Nextena / Darner + Menyoo PT-BR)
+# Menyoo Instant Launcher v2.4 — Suite Leonida (Multi-Emulador + Gráficos F10 + Auto-Update)
 
-Variante **Instant-Start (sem pré-carregamento obrigatório de shaders/pipelines)** do [menyoo_launcher](https://github.com/ruffghanor20/menyoo_launcher).
+Launcher nativo Windows x64 (`.NET Framework 4.x`) com **interface moderna em abas**, **editor completo de gráficos avançados (`settings.ini` / F10)**, **seletor único de Mod Menu sem sobreposição**, suporte integrado aos principais emuladores/ports DX12 e **atualizador automático vinculado ao GitHub Releases**.
 
-Enquanto a edição padrão baseada em `Larp` segura a entrada no menu inicial até compilar todos os ~83 mil pipelines (15–30 min na primeira execução ou após troca de driver), esta variante utiliza runtimes da arquitetura **Decision 0007 (compilação assíncrona sob demanda por workers)** — abrindo **diretamente em segundos**, compilando cada shader em segundo plano no primeiro uso com fila prioritária dedicada (`screen_budget` + `VICTORY_PIPELINE_WARMUP_FRAMES=300`) para preservar iluminação, cores e tabelas BRDF/LUT.
-
-> **Download pronto para uso:** baixe **`Menyoo_Instant_Launcher_v1.0.0_Nextena_Darner.zip`** na aba **[Releases](https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest)**.
+> **Download pronto para uso:** baixe **`Menyoo_Instant_Launcher.exe`** na aba **[Releases](https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest)**.
 
 ---
 
-## Comparação entre as Duas Variantes
+## Novidades da v2.4.0
 
-| Característica | **Instant-Start (Este Repo)** | **[Edição Larp Precompile](https://github.com/ruffghanor20/menyoo_launcher)** |
+* **Nova Interface em 4 Abas (`904×778`):**
+  1. **▶ Jogar & Emulador:** detecção DXGI real (GPU, VRAM, RAM, Pagefile, TDR e HAGS), seleção rápida de emulador/port, perfil de console (`Series S / Series X`), orçamento PSO, workers, VRS e log ao vivo.
+  2. **🎨 Gráficos Avançados (F10):** leitura e gravação direta em `data\<TitleID>\settings.ini` preservando todos os comentários originais — Resolução (`720p` até `4K`), FPS cap, Upscaler (`FSR`/`DLSS`), Modo, Nitidez, Frame Generation (`2x`/`3x`/`4x`), Exposição EV, AMD Anti-Lag 2, NVIDIA Reflex, Detalhe de Texturas (VRAM), Motion Blur, TAA, Borderless, VSync, Câmera 1ª Pessoa e qualidades `[untested]` (Texturas, GI, Sombras, Reflexos, Água, Volumétricos, Partículas, Grama LOD, Async Compute) com botão **Preset GPU Ideal**.
+  3. **🧩 Mod Menu & Suite:** alternância automática e reversível entre **Menyoo DX12 v4.1.2**, **Kerosene v0.10.1**, **VISE v0.5.0**, **Menyoo + VISE Scripts/VFS** ou **Jogo Limpo** — zero sobreposição de overlay, preservando a cadeia DXGI (`Controller Icons v0.8.11 → Menyoo DX12 v4.1.2 → MarketEmpireSensor v3.1`). Acesso rápido a **MarketEmpire v3.1**, **MediaRadio** e **Controller Icons**.
+  4. **🔄 Atualizações & PC:** verificação automática na inicialização contra `ruffghanor20/menyoo_launcher_instant` Releases, badge de status no cabeçalho, **atualização 1-Clique do `.exe`** (substituição segura preservando saves, caches e `settings.ini`), **Radar Upstream** de versões dos emuladores/mods e diagnóstico completo do PC.
+
+---
+
+## Emuladores & Ports Suportados
+
+| Emulador / Port | Versão Suportada | Destaques |
 | :--- | :--- | :--- |
-| **Motores incluídos** | **Nextena `v1.1.0`** (AMD/NVIDIA) + **Darner `v2026.12.04`** (NVIDIA RTX) | **Larp `v1.1.6-amd`** + **Larp `v1.1.6`** (NVIDIA DLSS) |
-| **Pré-compilação na abertura** | **Nenhuma (Zero Preload)** — entra direto em segundos | Obrigatória no 1º uso / troca de driver (~83k pipelines) |
-| **Como compila shaders** | **Sob demanda em workers** (`warmup 300 frames` + orçamento `8 ms`/frame) | Compilação total antes de liberar a entrada |
-| **Trade-off** | Abertura instantânea; leve compilação incremental nos primeiros minutos de exploração | Espera inicial longa; quase zero compilação depois |
-| **Menyoo DX12 PT-BR** | Incluído (`F8` padrão) + sincronização automática | Incluído (`F8` padrão) + sincronização automática |
+| **LarpCity** | `v1.3.1-amd` | Estável AMD/NVIDIA, menu `F10` em PT-BR, FSR 3.1/FG, cadeia completa de mods |
+| **larp-amd** | `v4.7.2` | Foco AMD Radeon RDNA 2/3/4, HDR10, Compiler Guard, Anti-Lag 2 |
+| **VODKA** | `v0.7.0` | Suporte experimental AMD Radeon (perfil isolado `cache_vodka` + `LARP_LAZY_PIPELINES=1`), menu `F10`, HUD `F9`, câmera 1ª pessoa |
+| **Darner** | `v2026.12.12.03` | Zero-Preload portátil (`DARNER_HOME`), DualSense, DLSS/FSR, menu `F1`, botão `Heap NV` |
+| **Nextena** | `v1.2.0` | Zero-Preload com Fast LIFO Texture Streaming, No-Wait e VRS Hardware |
+| **Personalizado** | Qualquer `.exe` | Compatível com builds externas, sincronizando mods e cadeia DXGI automaticamente |
 
 ---
 
-## Principais Recursos
-
-* **Abertura imediata sem barra de pré-carregamento:**
-  * **AMD Radeon (RDNA 2 / 3 / 4) e Intel:** seleciona automaticamente **Nextena `v1.1.0`** (`bin\nextena_victory.exe`) com `VICTORY_PIPELINE_WARMUP_FRAMES=300` (protege passes de iluminação/cores na entrada) + `VICTORY_PIPELINE_WAIT_MS=8` (evita travamentos >1s) + `Wave32` + `FSR 3` + **VRS Hardware Tier 1** (`Off / 2x1 / 2x2`).
-  * **NVIDIA RTX (20 / 30 / 40 / 50):** seleciona automaticamente **Darner `v2026.12.04.01`** (`bin\darner.exe`) em modo portátil (`DARNER_HOME`), com compilação sob demanda, **DLSS / FSR 3 FG** e botão de 1 clique **`Heap NV`** (`darner.exe nv-profile`).
-  * **Outro Emulador Externo:** compatível com `VIctory-SandBar`, `VIctory-Hydra`, `Larp` ou qualquer `.exe` compatível (sincronizando `dxgi.dll` + `menyooStuff\` automaticamente com backup `dxgi.dll.bak`).
-* **Detecção real de hardware via DXGI (`IDXGIAdapter1`):** lê VRAM dedicada real, GPU/arquitetura, RAM física, Pagefile, threads de CPU, `TdrDelay` e aplica `GpuPreference=2` automaticamente em notebooks com 2 GPUs.
-* **Importação segura de Save (`Importar Save`):** detecta automaticamente saves de outras instalações (`Larp`, `VIctory`, `Darner`, `DexNom`, pastas irmãs) ordenados pela data real mais recente, avisa se o save atual for mais novo e cria backup automático (`saves_backup_<data>`).
-* **100% nativo Windows 10/11 x64 (.NET Framework 4.8):** zero dependências externas e sem janelas de CMD.
-
----
-
-## Como Usar (Release ZIP)
-
-1. Baixe e extraia **`Menyoo_Instant_Launcher_v1.0.0_Nextena_Darner.zip`** em uma pasta limpa (ex.: `C:\Menyoo_Instant`).
-2. Abra **`Menyoo_Instant_Launcher.exe`**.
-3. Clique em **`Selecionar...`** e aponte o executável principal (`.exe`) do seu título.
-4. *(Opcional — se você já tem um save)* Clique em **`Importar Save`** no rodapé.
-5. *(Opcional — NVIDIA RTX)* Clique uma vez em **`Heap NV`** como Administrador.
-6. Clique em **`▶ INICIAR (SEM PRELOAD)`** — o título inicia imediatamente sem espera de pré-carregamento!
-
-### Atalhos
+## Atalhos em Jogo
 
 | Ação | Teclado | Controle (Xbox / PlayStation) |
 | :--- | :--- | :--- |
-| Abrir / Fechar Menyoo DX12 | `F8` *(configurável)* | `RB + Seta Esquerda` / `R1 + Seta Esquerda` |
-| Navegar no menu | Setas / Numpad `8 2 4 6` | `D-Pad` |
-| Selecionar / Voltar | `Enter` / `Backspace` | `A` / `B` · `✕` / `◯` |
-| Menu de Configurações (Darner / VIctory) | `F1` | — |
-| Painel de Estatísticas | `F3` | — |
+| Abrir / Fechar Menyoo DX12 v4.1.2 | `F8` *(configurável)* | `RB + D-Pad Para Baixo` / `R1 + D-Pad Para Baixo` |
+| Abrir / Fechar Kerosene | `F4` | `RB + D-Pad Esquerda` |
+| Abrir / Fechar VISE Menu | `F4` | `L1 + D-Pad Direita` |
+| Navegar no Menu | Setas / Numpad `8 2 4 6` | `D-Pad` |
+| Menu Gráfico em Tempo Real (Larp / VODKA) | `F10` | — |
+| HUD de FPS / VRAM (Larp / VODKA) | `F9` | — |
+| MarketEmpire v3.1 (Carteira & Lojas) | `F6` / `F7` | — |
+| Menu de Configurações (Darner / Nextena) | `F1` | — |
 | Tela Cheia (Borderless) | `Alt + Enter` | — |
+
+---
+
+## CLI & Automação
+
+```powershell
+# Diagnóstico rápido de hardware DXGI, TDR, HAGS e versão
+.\Menyoo_Instant_Launcher.exe --probe
+
+# Verificar última release publicada no GitHub sem abrir a janela
+.\Menyoo_Instant_Launcher.exe --check-update
+```
 
 ---
 
@@ -58,6 +61,8 @@ Enquanto a edição padrão baseada em `Larp` segura a entrada no menu inicial a
 
 ```powershell
 .\build.ps1
+# ou definindo destino customizado:
+.\build.ps1 -Out "..\Menyoo_Instant_Launcher.exe"
 ```
 
 ---
@@ -66,7 +71,6 @@ Enquanto a edição padrão baseada em `Larp` segura a entrada no menu inicial a
 
 Este repositório e o release são ferramentas genéricas de interface e configuração; **não contêm nenhum arquivo, executável, chave, asset ou dado proprietário de terceiros**. Utilize exclusivamente com arquivos que você possui legalmente, apenas em modo *offline*.
 
-* **Nextena (`v1.1.0`):** [xSavunBeyHD/Nextena](https://github.com/xSavunBeyHD/Nextena) (Licença GPL-3.0)
-* **Darner (`v2026.12.04.01`):** [tyr0nsur/Darner](https://github.com/tyr0nsur/Darner) (Licença GPL-3.0)
-* **Menyoo DX12:** [joeplenty/menyoo-dx12](https://github.com/joeplenty/menyoo-dx12) (Licença MIT)
+* **LarpCity / larp-amd / VODKA / Darner / Nextena:** projetos upstream da comunidade (Licença GPL-3.0 / MIT conforme cada projeto)
+* **Menyoo DX12 / VISE / Controller Icons / hdr-larp:** projetos upstream da comunidade
 * **Launcher:** Licença GPL-3.0-or-later ([LICENSE](LICENSE))
