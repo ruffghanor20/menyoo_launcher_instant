@@ -226,14 +226,20 @@ namespace MenyooInstantLauncher
             try
             {
                 Directory.CreateDirectory(outDir);
-                await Task.Delay(1200); // Wait for bootstrap + initial render
+                for (int w = 0; w < 40; w++)
+                {
+                    string ready = await _webView.CoreWebView2.ExecuteScriptAsync("String(window.__viceBootstrapped === true)");
+                    if (ready != null && ready.Contains("true")) break;
+                    await Task.Delay(150);
+                }
+                await Task.Delay(500);
 
                 string[] pages = { "inicio", "emulador", "graficos", "mods", "saves", "updates" };
                 for (int i = 0; i < pages.Length; i++)
                 {
                     string p = pages[i];
                     await _webView.CoreWebView2.ExecuteScriptAsync("window.__viceUi && window.__viceUi.setPage('" + p + "');");
-                    await Task.Delay(450);
+                    await Task.Delay(p == "saves" ? 1200 : 450);
                     string file = Path.Combine(outDir, string.Format("{0:00}-{1}.png", i + 1, p));
                     using (var fs = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None))
                     {

@@ -198,9 +198,20 @@ namespace MenyooInstantLauncher
                 { "profiles", profiles },
                 { "activeProfileId", activeProfId },
                 { "uiPrefs", uiPrefs },
-                { "saves", ListSaves() },
-                { "caches", InspectCaches() },
+                { "saves", new List<Dictionary<string, object>>() },
+                { "caches", InspectCachesQuick() },
                 { "logs", logCopy }
+            };
+        }
+
+        public Dictionary<string, object> InspectCachesQuick()
+        {
+            string c1 = Path.GetFullPath(Path.Combine(_rootDir, "cache"));
+            string c2 = Path.GetFullPath(Path.Combine(_rootDir, "cache_vodka"));
+            return new Dictionary<string, object>
+            {
+                { "cache", new Dictionary<string, object> { { "path", c1 }, { "exists", Directory.Exists(c1) }, { "bytes", 0L }, { "fileCount", 0 }, { "scanned", false } } },
+                { "cacheVodka", new Dictionary<string, object> { { "path", c2 }, { "exists", Directory.Exists(c2) }, { "bytes", 0L }, { "fileCount", 0 }, { "scanned", false } } }
             };
         }
 
@@ -946,9 +957,10 @@ namespace MenyooInstantLauncher
             {
                 try
                 {
-                    foreach (string f in Directory.GetFiles(full, "*", SearchOption.AllDirectories))
+                    var di = new DirectoryInfo(full);
+                    foreach (FileInfo fi in di.EnumerateFiles("*", SearchOption.AllDirectories))
                     {
-                        bytes += new FileInfo(f).Length;
+                        bytes += fi.Length;
                         count++;
                     }
                 }
@@ -959,7 +971,8 @@ namespace MenyooInstantLauncher
                 { "path", full },
                 { "exists", exists },
                 { "bytes", bytes },
-                { "fileCount", count }
+                { "fileCount", count },
+                { "scanned", true }
             };
         }
 

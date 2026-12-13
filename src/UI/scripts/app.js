@@ -218,7 +218,13 @@
     else if (st.page === 'emulador') renderEmulator();
     else if (st.page === 'graficos') renderGraphics();
     else if (st.page === 'mods') renderMods();
-    else if (st.page === 'saves') renderSaves();
+    else if (st.page === 'saves') {
+      renderSaves();
+      if (!st.savesLoadedOnce) {
+        st.savesLoadedOnce = true;
+        refreshSavesAndCaches();
+      }
+    }
     else if (st.page === 'updates') renderUpdates();
   }
 
@@ -1505,6 +1511,7 @@
       st.logs = data.logs || [];
 
       applyUiPrefs(false);
+      global.__viceBootstrapped = true;
       renderActivePage();
       checkUpdates(true);
     }).catch(function (err) {
