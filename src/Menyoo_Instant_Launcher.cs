@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.1";
+        public const string AppVersion = "2.5.2";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -1214,9 +1214,16 @@ namespace MenyooInstantLauncher
             string downloads = Path.Combine(userProfile, "Downloads");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
+            _hw = HardwareInfo.Detect();
+
             _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" }, Path.Combine(_binDir, "runtimes", "larpcity", "larp.exe"));
             _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
-            _vodkaExe = DetectVodkaExe(downloads, desktop, Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"));
+            _vodkaExe = DetectVodkaExe(
+                downloads,
+                desktop,
+                Path.Combine(_binDir, "runtimes", "vodka-rdna", "vodka.exe"),
+                Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"),
+                _hw.IsAmd);
 
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
@@ -1227,7 +1234,6 @@ namespace MenyooInstantLauncher
             _mediaRadioExe = Path.Combine(_rootDir, "MediaRadio", "MediaRadio_Companion.exe");
             _iconsInstallerExe = Path.Combine(_rootDir, "tools", "GTA_VI_Button_Icons_Installer.exe");
 
-            _hw = HardwareInfo.Detect();
             InitializeUi();
             ApplyAutoConfig(false);
             LoadSettings();
@@ -1253,21 +1259,28 @@ namespace MenyooInstantLauncher
                 : Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
         }
 
-        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledFallback)
+        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledRdnaFallback, string bundledFallback, bool preferRdna)
         {
-            string[] candidates =
+            var candidates = new List<string>();
+            if (preferRdna)
             {
-                Path.Combine(downloadsDir, "Vodka", "vodka.exe"),
-                Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"),
-                Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"),
-                Path.Combine(desktopDir, "Vodka", "vodka.exe"),
-                bundledFallback
-            };
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.0", "extracted", "vodka.exe"));
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA", "vodka.exe"));
+                candidates.Add(Path.Combine(desktopDir, "Vodka-RDNA", "vodka.exe"));
+                candidates.Add(bundledRdnaFallback);
+            }
+            candidates.Add(Path.Combine(downloadsDir, "Vodka", "vodka.exe"));
+            candidates.Add(Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"));
+            candidates.Add(Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"));
+            candidates.Add(Path.Combine(desktopDir, "Vodka", "vodka.exe"));
+            candidates.Add(bundledFallback);
             foreach (string exe in candidates)
             {
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
             }
-            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+            return preferRdna && !string.IsNullOrEmpty(bundledRdnaFallback)
+                ? bundledRdnaFallback
+                : (!string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0]);
         }
 
         private void InitializeUi()
@@ -2572,7 +2585,7 @@ namespace MenyooInstantLauncher
                     sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", t.Item1, t.Item3, remote));
                 }
 
-                string vodkaTag = GitHubUpdater.FetchGiteaLatestTag("https://git.vodka-emu.org/api/v1/repos/vodka/vodka/releases/latest");
+                string vodkaTag = GitHubUpdater.FetchGiteaLatestTag("https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest");
                 sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", "VODKA Emulator", "v0.7.0", string.IsNullOrEmpty(vodkaTag) ? "indisponivel" : vodkaTag));
                 sb.AppendLine("");
                 sb.AppendLine("Dica: Versoes upstream novas podem ser integradas atualizando as pastas em Downloads\\Larp, Downloads\\Vodka ou bin\\.");
@@ -4070,7 +4083,7 @@ namespace MenyooInstantLauncher
                 string rtShaderReplace = Path.Combine(runtimeDir, "shader-replace");
                 if (Directory.Exists(rtShaderReplace)) psi.EnvironmentVariables["LARP_SHADER_REPLACE"] = rtShaderReplace;
                 psi.EnvironmentVariables["LARP_PIPELINE_WAIT_MS"] = psoBudget;
-                psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
+                if (!isVodka) psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
                 psi.EnvironmentVariables["LARP_DSTORAGE_WORKERS"] = _hw.RecommendDStorageWorkers().ToString();
                 psi.EnvironmentVariables["LARP_DSTORAGE_STAGING_MB"] = "64";
                 psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = winMode;
@@ -4089,14 +4102,19 @@ namespace MenyooInstantLauncher
                     psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
                     psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
                 }
-                if (isVodka && _hw.IsAmd)
+                if (isVodka)
                 {
-                    // VODKA v0.7.0 Experimental Radeon RDNA 2/3 profile: isolated cache + lazy pipelines + safe concurrency
-                    psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "1";
-                    psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "2";
-                    psi.EnvironmentVariables["LARP_PIPELINE_WORKERS"] = "2";
-                    psi.EnvironmentVariables["LARP_IN_WORLD_PIPELINE_WORKERS"] = "1";
-                    AppendLog("[VODKA v0.7.0 / AMD Radeon] Perfil Radeon ativo: cache_vodka isolado + LARP_LAZY_PIPELINES=1 + salvaguarda de compilacao.");
+                    psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
+                    psi.EnvironmentVariables["LARP_COPY_SLAB"] = "1";
+                    try
+                    {
+                        var gfxMap = SettingsIniStore.Load(Path.Combine(dataDir, "7952987A", "settings.ini"));
+                        string resIni;
+                        if (gfxMap.TryGetValue("resolution", out resIni) && !string.IsNullOrWhiteSpace(resIni) && !string.Equals(resIni, "default", StringComparison.OrdinalIgnoreCase))
+                            psi.EnvironmentVariables["LARP_RESOLUTION"] = resIni.Trim();
+                    }
+                    catch { }
+                    AppendLog("[VODKA] Perfil otimizado ativo: cache_vodka isolado + preload completo + LARP_EVEN_PACING=1 + LARP_COPY_SLAB=1.");
                 }
 
                 // 4) Menyoo DX12 v3.4.5 Overlay
