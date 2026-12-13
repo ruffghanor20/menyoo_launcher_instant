@@ -1483,9 +1483,61 @@ namespace MenyooInstantLauncher
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
-                try { _streamMods.SyncStreamModsToRuntimeDir(runtimeDir); } catch { }
+                // Sync matching VISE v0.5.0 ABI 1.2 core, profiles & plugins so vise-vfs.asi never fails with abi_mismatch
+                foreach (string vf in new[] { "vise_core.dll", "xinput1_4.dll" })
+                {
+                    string srcF = Path.Combine(viseSrc, vf);
+                    if (File.Exists(srcF))
+                    {
+                        try { File.Copy(srcF, Path.Combine(runtimeDir, vf), true); } catch { }
+                    }
+                }
+                string srcViseIni = Path.Combine(viseSrc, "vise.ini");
+                string dstViseIni = Path.Combine(runtimeDir, "vise.ini");
+                if (File.Exists(srcViseIni) && !File.Exists(dstViseIni))
+                {
+                    try { File.Copy(srcViseIni, dstViseIni, false); } catch { }
+                }
+                string srcProfiles = Path.Combine(viseSrc, "profiles");
+                if (Directory.Exists(srcProfiles))
+                {
+                    try { CopyDirectoryPreserveExisting(srcProfiles, Path.Combine(runtimeDir, "profiles"), true); } catch { }
+                }
                 string plugDir = Path.Combine(runtimeDir, "plugins");
                 Directory.CreateDirectory(plugDir);
+                string srcPlugDir = Path.Combine(viseSrc, "plugins");
+                if (Directory.Exists(srcPlugDir))
+                {
+                    foreach (string asi in new[] { "vise-vfs.asi", "vise-luau.asi", "vise-mnk.asi", "vise-menu.asi" })
+                    {
+                        string srcAsi = Path.Combine(srcPlugDir, asi);
+                        if (File.Exists(srcAsi))
+                        {
+                            try { File.Copy(srcAsi, Path.Combine(plugDir, asi), true); } catch { }
+                        }
+                    }
+                }
+                // Point VISE VFS directly to the launcher's central mods/ (Layer 1 .ttpf/.meta + Layer 2 mods/stream/)
+                try
+                {
+                    string centralMods = Path.Combine(_rootDir, "mods");
+                    string centralStream = Path.Combine(centralMods, "stream");
+                    Directory.CreateDirectory(centralMods);
+                    Directory.CreateDirectory(centralStream);
+                    string vfsIni =
+                        "[vfs]\r\n" +
+                        "enabled = true\r\n" +
+                        "mods_dir = " + centralMods + "\r\n" +
+                        "enable_stream_overrides = true\r\n" +
+                        "stream_dir = " + centralStream + "\r\n" +
+                        "log_redirects = false\r\n" +
+                        "log_first_hits = true\r\n" +
+                        "allow_rpf_overrides = true\r\n" +
+                        "max_files = 65536\r\n";
+                    AtomicWriteText(Path.Combine(runtimeDir, "vise-vfs.ini"), vfsIni);
+                }
+                catch { }
+                try { _streamMods.SyncStreamModsToRuntimeDir(runtimeDir); } catch { }
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), viseMenuOn);
             }
             else
