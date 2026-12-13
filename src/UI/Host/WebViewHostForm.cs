@@ -36,7 +36,10 @@ namespace MenyooInstantLauncher
             Text = "Menyoo Instant Launcher v" + Program.AppVersion + " — Vice Neon 2.0";
             BackColor = Color.FromArgb(8, 11, 20);
             ForeColor = Color.FromArgb(245, 245, 250);
-            MinimumSize = new Size(900, 620);
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            MinimizeBox = true;
+            MinimumSize = new Size(720, 520);
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -90,10 +93,13 @@ namespace MenyooInstantLauncher
         private void RestoreWindowBounds()
         {
             var prefs = _svc.GetUiPrefs();
+            Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 720);
             int w = LauncherService.GetInt(prefs, "windowWidth", 1180);
             int h = LauncherService.GetInt(prefs, "windowHeight", 760);
-            if (w < 900) w = 1180;
-            if (h < 620) h = 760;
+            if (w < 720) w = 1180;
+            if (h < 520) h = 760;
+            if (wa.Width > 0 && w > wa.Width) w = Math.Max(720, wa.Width - 24);
+            if (wa.Height > 0 && h > wa.Height) h = Math.Max(520, wa.Height - 24);
             Size = new Size(w, h);
 
             if (LauncherService.GetBool(prefs, "windowMaximized", false))
@@ -172,8 +178,14 @@ namespace MenyooInstantLauncher
                 Directory.CreateDirectory(userData);
 
                 var opts = new CoreWebView2EnvironmentOptions("--disable-features=msSmartScreenProtection");
-                var env = await CoreWebView2Environment.CreateAsync(fixedDir, userData, opts);
-                await _webView.EnsureCoreWebView2Async(env);
+                var envTask = CoreWebView2Environment.CreateAsync(fixedDir, userData, opts);
+                if (await Task.WhenAny(envTask, Task.Delay(15000)) != envTask)
+                    throw new TimeoutException("Tempo esgotado (15s) ao iniciar o ambiente WebView2.");
+                var env = await envTask;
+                var initTask = _webView.EnsureCoreWebView2Async(env);
+                if (await Task.WhenAny(initTask, Task.Delay(15000)) != initTask)
+                    throw new TimeoutException("Tempo esgotado (15s) ao carregar CoreWebView2.");
+                await initTask;
 
                 var core = _webView.CoreWebView2;
                 core.Settings.AreDefaultContextMenusEnabled = false;

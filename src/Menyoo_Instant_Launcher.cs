@@ -1259,11 +1259,14 @@ namespace MenyooInstantLauncher
         private void InitializeUi()
         {
             Text = "Menyoo Instant Launcher v" + Program.AppVersion + " — Suite Leonida (Emuladores + Graficos F10 + Auto-Update)";
-            Size = new Size(904, 778);
-            MinimumSize = new Size(904, 778);
-            MaximumSize = new Size(904, 778);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            MinimizeBox = true;
+            MinimumSize = new Size(640, 480);
+            MaximumSize = Size.Empty;
+            AutoScroll = true;
+            Size = new Size(920, 790);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = BgMain;
             ForeColor = TextPrimary;
@@ -2057,6 +2060,29 @@ namespace MenyooInstantLauncher
             footer.Controls.Add(_btnClearCache);
             footer.Controls.Add(_btnPlay);
             Controls.Add(footer);
+
+            // Scale controls proportionally to system DPI so 125%-200% Windows scaling never clips text/buttons
+            try
+            {
+                float dpiScale = 1.0f;
+                using (var g = CreateGraphics())
+                {
+                    if (g.DpiX > 96f) dpiScale = Math.Min(2.5f, g.DpiX / 96f);
+                }
+                if (dpiScale > 1.05f)
+                {
+                    Scale(new SizeF(dpiScale, dpiScale));
+                }
+                Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 720);
+                int targetW = Math.Min(Math.Max(Width, (int)(920 * dpiScale)), Math.Max(640, wa.Width - 24));
+                int targetH = Math.Min(Math.Max(Height, (int)(790 * dpiScale)), Math.Max(480, wa.Height - 24));
+                Size = new Size(targetW, targetH);
+                if (targetW >= wa.Width - 40 || targetH >= wa.Height - 40)
+                {
+                    WindowState = FormWindowState.Maximized;
+                }
+            }
+            catch { }
 
             SwitchTab(0);
 
