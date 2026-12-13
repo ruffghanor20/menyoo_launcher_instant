@@ -8,3 +8,5 @@ cache/
 data/
 logs/
 dist/
+launcher-ui.json
+tests/output/
