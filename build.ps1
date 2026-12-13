@@ -15,7 +15,7 @@ $outPath = if ([System.IO.Path]::IsPathRooted($Out)) { $Out } else { Join-Path $
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /utf8output `
     /win32icon:"$ico" `
-    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
     /out:"$outPath" "$src"
 
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

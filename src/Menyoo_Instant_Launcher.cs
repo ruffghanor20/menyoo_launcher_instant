@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -16,7 +17,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.4.0";
+        public const string AppVersion = "2.4.1";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -75,9 +76,329 @@ namespace MenyooInstantLauncher
                 return;
             }
 
+            // Headless embedded bundle inspection (`--bundle-info`)
+            if (args != null && args.Length > 0 && args[0] == "--bundle-info")
+            {
+                AttachConsole(-1);
+                long bOff, bLen;
+                bool hasB = EmbeddedBundleExtractor.TryReadHeader(Application.ExecutablePath, out bOff, out bLen);
+                Console.WriteLine("Version=" + AppVersion);
+                Console.WriteLine("StandaloneBundle=" + hasB);
+                Console.WriteLine("PayloadOffset=" + bOff);
+                Console.WriteLine("PayloadBytes=" + bLen);
+                if (hasB)
+                {
+                    Console.WriteLine("PayloadMB=" + (bLen / (1024.0 * 1024.0)).ToString("0.00"));
+                    Console.WriteLine("EntryCount=" + EmbeddedBundleExtractor.CountEntries(Application.ExecutablePath, bOff, bLen));
+                }
+                return;
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            EmbeddedBundleExtractor.EnsureExtracted(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
             Application.Run(new LauncherForm());
+        }
+    }
+
+    internal sealed class SubStream : Stream
+    {
+        private readonly Stream _inner;
+        private readonly long _offset;
+        private readonly long _length;
+        private long _pos;
+
+        public SubStream(Stream inner, long offset, long length)
+        {
+            _inner = inner;
+            _offset = offset;
+            _length = length;
+            _pos = 0;
+            _inner.Seek(_offset, SeekOrigin.Begin);
+        }
+
+        public override bool CanRead { get { return true; } }
+        public override bool CanSeek { get { return true; } }
+        public override bool CanWrite { get { return false; } }
+        public override long Length { get { return _length; } }
+        public override long Position
+        {
+            get { return _pos; }
+            set { Seek(value, SeekOrigin.Begin); }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            long remaining = _length - _pos;
+            if (remaining <= 0) return 0;
+            int toRead = (int)Math.Min(count, remaining);
+            _inner.Seek(_offset + _pos, SeekOrigin.Begin);
+            int read = _inner.Read(buffer, offset, toRead);
+            _pos += read;
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            long next;
+            if (origin == SeekOrigin.Begin) next = offset;
+            else if (origin == SeekOrigin.Current) next = _pos + offset;
+            else next = _length + offset;
+            if (next < 0) next = 0;
+            if (next > _length) next = _length;
+            _pos = next;
+            return _pos;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) { throw new NotSupportedException(); }
+        public override void Write(byte[] buffer, int offset, int count) { throw new NotSupportedException(); }
+    }
+
+    internal static class EmbeddedBundleExtractor
+    {
+        private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MILPK24\0");
+
+        public static bool TryReadHeader(string exePath, out long offset, out long length)
+        {
+            offset = 0;
+            length = 0;
+            try
+            {
+                using (var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    if (fs.Length < 4096) return false;
+                    fs.Seek(-24, SeekOrigin.End);
+                    byte[] trailer = new byte[24];
+                    if (fs.Read(trailer, 0, 24) != 24) return false;
+                    for (int i = 0; i < 8; i++)
+                    {
+                        if (trailer[16 + i] != Magic[i]) return false;
+                    }
+                    long off = BitConverter.ToInt64(trailer, 0);
+                    long len = BitConverter.ToInt64(trailer, 8);
+                    if (off <= 0 || len <= 0 || off + len != fs.Length - 24) return false;
+                    offset = off;
+                    length = len;
+                    return true;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        public static int CountEntries(string exePath, long offset, long length)
+        {
+            try
+            {
+                using (var fs = new FileStream(exePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var sub = new SubStream(fs, offset, length))
+                using (var zip = new ZipArchive(sub, ZipArchiveMode.Read, true))
+                {
+                    return zip.Entries.Count;
+                }
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
+        public static void EnsureExtracted(string rootDir)
+        {
+            string exePath = Application.ExecutablePath;
+            long offset, length;
+            if (!TryReadHeader(exePath, out offset, out length)) return;
+
+            string binDir = Path.Combine(rootDir, "bin");
+            string stampPath = Path.Combine(binDir, ".bundle_stamp");
+            string expectedStamp = string.Format("v{0}|{1}|{2}", Program.AppVersion, offset, length);
+
+            bool corePresent =
+                File.Exists(Path.Combine(binDir, "darner.exe")) &&
+                File.Exists(Path.Combine(binDir, "nextena_victory.exe")) &&
+                File.Exists(Path.Combine(binDir, "runtimes", "larpcity", "larp.exe")) &&
+                File.Exists(Path.Combine(binDir, "runtimes", "vodka", "vodka.exe"));
+
+            if (corePresent && File.Exists(stampPath))
+            {
+                try
+                {
+                    if (File.ReadAllText(stampPath, Encoding.UTF8).Trim() == expectedStamp)
+                        return;
+                }
+                catch { }
+            }
+
+            using (var dlg = new BundleExtractForm(exePath, offset, length, rootDir, stampPath, expectedStamp))
+            {
+                dlg.ShowDialog();
+            }
+        }
+    }
+
+    internal sealed class BundleExtractForm : Form
+    {
+        private readonly string _exePath;
+        private readonly long _offset;
+        private readonly long _length;
+        private readonly string _rootDir;
+        private readonly string _stampPath;
+        private readonly string _expectedStamp;
+        private readonly Label _lblTitle;
+        private readonly Label _lblDetail;
+        private readonly ProgressBar _bar;
+
+        public BundleExtractForm(string exePath, long offset, long length, string rootDir, string stampPath, string expectedStamp)
+        {
+            _exePath = exePath;
+            _offset = offset;
+            _length = length;
+            _rootDir = rootDir;
+            _stampPath = stampPath;
+            _expectedStamp = expectedStamp;
+
+            Text = "Menyoo Instant Launcher v" + Program.AppVersion + " — Preparando Pacote All-in-One";
+            Size = new Size(510, 178);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            ControlBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(14, 21, 29);
+            ForeColor = Color.FromArgb(238, 246, 250);
+            Font = new Font("Segoe UI", 9.5f);
+
+            _lblTitle = new Label
+            {
+                Text = "Extraindo emuladores, DLSS/FSR e Mod Menus (1a execucao)...",
+                Font = new Font("Segoe UI", 10.2f, FontStyle.Bold),
+                ForeColor = Color.FromArgb(0, 212, 255),
+                Location = new Point(18, 18),
+                Size = new Size(460, 24)
+            };
+            _bar = new ProgressBar
+            {
+                Location = new Point(18, 54),
+                Size = new Size(458, 24),
+                Minimum = 0,
+                Maximum = 100,
+                Value = 0,
+                Style = ProgressBarStyle.Continuous
+            };
+            _lblDetail = new Label
+            {
+                Text = "Inicializando pacote integrado (saves e configs existentes sao preservados)...",
+                Font = new Font("Segoe UI", 8.4f),
+                ForeColor = Color.FromArgb(170, 195, 212),
+                Location = new Point(18, 90),
+                Size = new Size(460, 36)
+            };
+            Controls.Add(_lblTitle);
+            Controls.Add(_bar);
+            Controls.Add(_lblDetail);
+
+            Shown += (s, e) => ThreadPool.QueueUserWorkItem(_ => RunExtraction());
+        }
+
+        private void RunExtraction()
+        {
+            string err = null;
+            try
+            {
+                string fullRoot = Path.GetFullPath(_rootDir).TrimEnd('\\') + "\\";
+                using (var fs = new FileStream(_exePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var sub = new SubStream(fs, _offset, _length))
+                using (var zip = new ZipArchive(sub, ZipArchiveMode.Read, true))
+                {
+                    int total = Math.Max(1, zip.Entries.Count);
+                    int idx = 0;
+                    int lastPct = -1;
+                    foreach (var entry in zip.Entries)
+                    {
+                        idx++;
+                        string rel = entry.FullName.Replace('/', '\\').TrimStart('\\');
+                        if (string.IsNullOrEmpty(rel) || rel.EndsWith("\\")) continue;
+
+                        string dst = Path.GetFullPath(Path.Combine(_rootDir, rel));
+                        if (!dst.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase)) continue;
+
+                        // Preserve existing user config files
+                        string fileName = Path.GetFileName(dst);
+                        if (File.Exists(dst) && (
+                            fileName.Equals("menyooConfig.ini", StringComparison.OrdinalIgnoreCase) ||
+                            fileName.Equals("launcher.ini", StringComparison.OrdinalIgnoreCase) ||
+                            fileName.Equals("game-dir.txt", StringComparison.OrdinalIgnoreCase) ||
+                            fileName.Equals("settings.ini", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+
+                        string dir = Path.GetDirectoryName(dst);
+                        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                        try
+                        {
+                            using (var srcStream = entry.Open())
+                            using (var dstStream = new FileStream(dst, FileMode.Create, FileAccess.Write, FileShare.None))
+                            {
+                                srcStream.CopyTo(dstStream);
+                            }
+                            if (entry.LastWriteTime.Year >= 2000)
+                            {
+                                try { File.SetLastWriteTimeUtc(dst, entry.LastWriteTime.UtcDateTime); } catch { }
+                            }
+                        }
+                        catch
+                        {
+                            // Skip locked file cleanly if another process holds it
+                        }
+
+                        int pct = (int)((idx * 100L) / total);
+                        if (pct != lastPct || idx == total)
+                        {
+                            lastPct = pct;
+                            string shortRel = rel.Length > 58 ? "..." + rel.Substring(rel.Length - 55) : rel;
+                            int capPct = Math.Min(100, Math.Max(0, pct));
+                            int capIdx = idx;
+                            try
+                            {
+                                if (!IsDisposed && IsHandleCreated)
+                                {
+                                    BeginInvoke((Action)(() =>
+                                    {
+                                        _bar.Value = capPct;
+                                        _lblDetail.Text = string.Format("{0}% ({1}/{2})  •  {3}", capPct, capIdx, total, shortRel);
+                                    }));
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(_stampPath));
+                File.WriteAllText(_stampPath, _expectedStamp, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+            }
+
+            try
+            {
+                if (!IsDisposed && IsHandleCreated)
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (!string.IsNullOrEmpty(err))
+                        {
+                            MessageBox.Show("Aviso ao extrair pacote integrado:\n" + err, "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        }
+                        Close();
+                    }));
+                }
+            }
+            catch { }
         }
     }
 
@@ -652,9 +973,9 @@ namespace MenyooInstantLauncher
             string downloads = Path.Combine(userProfile, "Downloads");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
-            _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" });
-            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" });
-            _vodkaExe = DetectVodkaExe(downloads, desktop);
+            _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" }, Path.Combine(_binDir, "runtimes", "larpcity", "larp.exe"));
+            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
+            _vodkaExe = DetectVodkaExe(downloads, desktop, Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"));
 
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
@@ -677,30 +998,35 @@ namespace MenyooInstantLauncher
             Shown += (s, e) => CheckLauncherUpdateAsync(true);
         }
 
-        private static string DetectLarpExe(string downloadsDir, string[] folderCandidates)
+        private static string DetectLarpExe(string downloadsDir, string[] folderCandidates, string bundledFallback)
         {
             foreach (string folder in folderCandidates)
             {
                 string exe = Path.Combine(downloadsDir, folder, "bin", "larp.exe");
                 if (File.Exists(exe)) return exe;
             }
-            return Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
+            if (!string.IsNullOrEmpty(bundledFallback) && File.Exists(bundledFallback))
+                return bundledFallback;
+            return !string.IsNullOrEmpty(bundledFallback)
+                ? bundledFallback
+                : Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
         }
 
-        private static string DetectVodkaExe(string downloadsDir, string desktopDir)
+        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledFallback)
         {
             string[] candidates =
             {
                 Path.Combine(downloadsDir, "Vodka", "vodka.exe"),
                 Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"),
                 Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"),
-                Path.Combine(desktopDir, "Vodka", "vodka.exe")
+                Path.Combine(desktopDir, "Vodka", "vodka.exe"),
+                bundledFallback
             };
             foreach (string exe in candidates)
             {
-                if (File.Exists(exe)) return exe;
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
             }
-            return candidates[0];
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
         }
 
         private void InitializeUi()
@@ -929,9 +1255,9 @@ namespace MenyooInstantLauncher
                 "Auto (Nextena v1.2.0 AMD/Intel  |  Darner 12.12 NVIDIA)",
                 "Nextena v1.2.0 (AMD/NV — Zero Preload + Fast Tex Stream)",
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
-                "LarpCity v1.3.1-amd (Downloads\\Larp — Estavel + Mods)",
-                "larp-amd v4.7.2 (Downloads\\larp-amd-fix-4.7.2 — AMD + HDR10)",
-                "VODKA v0.7.0 (Downloads\\Vodka — Radeon Exp. + F9/F10 + FOV)",
+                "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
+                "larp-amd v4.7.2 (AMD Radeon Dedicado + HDR10)",
+                "VODKA v0.7.0 (NVIDIA DLSS/FG + Radeon Exp. + F9/F10 + FOV)",
                 "Outro Emulador (Personalizado)..."
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
@@ -1848,10 +2174,47 @@ namespace MenyooInstantLauncher
                 try
                 {
                     ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
-                    using (var wc = new WebClient())
+                    var req = (HttpWebRequest)WebRequest.Create(downloadUrl);
+                    req.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                    req.AllowAutoRedirect = true;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var rs = resp.GetResponseStream())
+                    using (var ws = new FileStream(newExe, FileMode.Create, FileAccess.Write, FileShare.None))
                     {
-                        wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
-                        wc.DownloadFile(downloadUrl, newExe);
+                        long totalBytes = resp.ContentLength;
+                        long received = 0;
+                        byte[] buf = new byte[65536];
+                        int n;
+                        int lastPct = -1;
+                        long lastMbTick = -1;
+                        while ((n = rs.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            ws.Write(buf, 0, n);
+                            received += n;
+                            if (totalBytes > 0)
+                            {
+                                int pct = (int)((received * 100L) / totalBytes);
+                                if (pct != lastPct)
+                                {
+                                    lastPct = pct;
+                                    string progText = string.Format("⬇ Baixando {0}... {1}% ({2:0.0} / {3:0.0} MB)",
+                                        _latestRelease.TagName, pct, received / (1024.0 * 1024.0), totalBytes / (1024.0 * 1024.0));
+                                    if (!IsDisposed && IsHandleCreated)
+                                        try { BeginInvoke((Action)(() => { _lblUpdStatus.Text = progText; })); } catch { }
+                                }
+                            }
+                            else
+                            {
+                                long mbTick = received / (1024 * 1024);
+                                if (mbTick != lastMbTick)
+                                {
+                                    lastMbTick = mbTick;
+                                    string progText = string.Format("⬇ Baixando {0}... {1:0.0} MB", _latestRelease.TagName, received / (1024.0 * 1024.0));
+                                    if (!IsDisposed && IsHandleCreated)
+                                        try { BeginInvoke((Action)(() => { _lblUpdStatus.Text = progText; })); } catch { }
+                                }
+                            }
+                        }
                     }
                     var fi = new FileInfo(newExe);
                     if (!fi.Exists || fi.Length < 40960)
@@ -2835,7 +3198,7 @@ namespace MenyooInstantLauncher
                     WorkingDirectory = Path.GetDirectoryName(_iconsInstallerExe),
                     UseShellExecute = true
                 });
-                AppendLog("[Icons v0.8.10] Instalador de Icones de Controle aberto (encadeia com Menyoo dxgi.dll).");
+                AppendLog("[Icons v0.8.11] Instalador de Icones de Controle aberto (encadeia com Menyoo dxgi.dll).");
             }
             catch (Exception ex)
             {
@@ -3322,7 +3685,7 @@ namespace MenyooInstantLauncher
             try
             {
                 ConfigureMenyooProxyState(runtimeDir, menyooOn);
-                if (menyooOn && isExternal) AppendLog("[Menyoo v3.4.5] dxgi.dll + menyooStuff + MarketEmpireSensor sincronizados em: " + runtimeDir);
+                if (menyooOn && isExternal) AppendLog("[Menyoo v4.1.2] dxgi.dll + menyooStuff + MarketEmpireSensor sincronizados em: " + runtimeDir);
             }
             catch (Exception ex)
             {

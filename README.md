@@ -1,8 +1,8 @@
-# Menyoo Instant Launcher v2.4 — Suite Leonida (Multi-Emulador + Gráficos F10 + Auto-Update)
+# Menyoo Instant Launcher v2.4 — Suite Leonida (All-in-One NVIDIA & AMD + Gráficos F10 + Auto-Update)
 
-Launcher nativo Windows x64 (`.NET Framework 4.x`) com **interface moderna em abas**, **editor completo de gráficos avançados (`settings.ini` / F10)**, **seletor único de Mod Menu sem sobreposição**, suporte integrado aos principais emuladores/ports DX12 e **atualizador automático vinculado ao GitHub Releases**.
+Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável único auto-extraível)** com **interface moderna em abas**, **editor completo de gráficos avançados (`settings.ini` / F10)**, **seletor único de Mod Menu sem sobreposição**, todos os 5 emuladores DX12 + DLSS/FSR integrados e **atualizador automático vinculado ao GitHub Releases**.
 
-> **Download pronto para uso:** baixe **`Menyoo_Instant_Launcher.exe`** na aba **[Releases](https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest)**.
+> **Download pronto para uso (NVIDIA e AMD — arquivo único):** baixe **`Menyoo_Instant_Launcher.exe`** na aba **[Releases](https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest)**, coloque em uma pasta vazia e execute! Na primeira abertura ele extrai automaticamente os emuladores (`Darner`, `Nextena`, `LarpCity`, `larp-amd`, `VODKA`), DLLs **DLSS / FSR / D3D12** e Mod Menus (**Menyoo v4.1.2**, **VISE v0.5.0**, **Kerosene**, **Controller Icons v0.8.11**, **hdr-larp v1.3.0**, **MediaRadio**), preservando saves e configurações existentes.
 
 ---
 
@@ -60,9 +60,11 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) com **interface moderna em ab
 ## Como Compilar do Código-Fonte
 
 ```powershell
+# Compilar apenas o executável leve (sem payload embutido)
 .\build.ps1
-# ou definindo destino customizado:
-.\build.ps1 -Out "..\Menyoo_Instant_Launcher.exe"
+
+# Gerar o executável único All-in-One auto-extraível (PE + payload ZIP)
+.\package_standalone.ps1
 ```
 
 ---
