@@ -100,6 +100,14 @@ namespace MenyooInstantLauncher
                     object res = ExecuteUiThreadOperation(type, payload);
                     SendResponse(id, type, true, res, null, null);
                 }
+                catch (UnauthorizedAccessException ex)
+                {
+                    SendResponse(id, type, false, null, "UNAUTHORIZED", ex.Message);
+                }
+                catch (ArgumentException ex)
+                {
+                    SendResponse(id, type, false, null, "INVALID_ARGUMENT", ex.Message);
+                }
                 catch (Exception ex)
                 {
                     SendResponse(id, type, false, null, "OP_FAILED", ex.Message);
@@ -290,7 +298,7 @@ namespace MenyooInstantLauncher
             {
                 using (var dlg = new FolderBrowserDialog())
                 {
-                    dlg.Description = "Selecione a pasta do save (ex.: saves ou data\\7952987A\\saves)";
+                    dlg.Description = "Selecione a pasta do save (ex.: saves, saves_backup_... ou pasta do emulador antigo)";
                     dlg.ShowNewFolderButton = false;
                     if (dlg.ShowDialog(_ownerForm) != DialogResult.OK)
                         return new Dictionary<string, object> { { "cancelled", true } };

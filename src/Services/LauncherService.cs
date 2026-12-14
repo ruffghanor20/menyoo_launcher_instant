@@ -97,6 +97,14 @@ namespace MenyooInstantLauncher
             public bool Deletable;
         }
 
+        internal sealed class SaveFileSpec
+        {
+            public string RelativePath;
+            public long Length;
+        }
+
+        internal Action<string> SaveImportTestHook;
+
         public LauncherService(string rootDir)
         {
             _rootDir = (rootDir ?? AppDomain.CurrentDomain.BaseDirectory).TrimEnd('\\');
@@ -796,16 +804,18 @@ namespace MenyooInstantLauncher
                 if (seen.Contains(norm)) return;
                 try
                 {
-                    string[] files = Directory.GetFiles(norm, "*", SearchOption.AllDirectories);
-                    if (files.Length == 0) return;
+                    int validCount = 0;
                     long totalBytes = 0;
                     DateTime newest = DateTime.MinValue;
-                    foreach (string f in files)
+                    foreach (string f in Directory.EnumerateFiles(norm, "*", SearchOption.AllDirectories))
                     {
+                        if (!IsCopyableSaveFile(f)) continue;
                         var fi = new FileInfo(f);
+                        validCount++;
                         totalBytes += fi.Length;
                         if (fi.LastWriteTimeUtc > newest) newest = fi.LastWriteTimeUtc;
                     }
+                    if (validCount == 0) return;
                     seen.Add(norm);
                     entries.Add(new SaveEntry
                     {
@@ -813,7 +823,7 @@ namespace MenyooInstantLauncher
                         Origin = origin,
                         Path = norm,
                         TitleId = ExtractTitleIdFromPath(norm) ?? localTid,
-                        FileCount = files.Length,
+                        FileCount = validCount,
                         SizeBytes = totalBytes,
                         ModifiedUtc = newest,
                         IsCurrent = isCur,
@@ -899,16 +909,205 @@ namespace MenyooInstantLauncher
             return result;
         }
 
+        public static bool IsCopyableSaveFile(string filePath)
+        {
+            if (string.IsNullOrEmpty(filePath)) return false;
+            string name = Path.GetFileName(filePath);
+            if (string.IsNullOrEmpty(name)) return false;
+            return !name.EndsWith(".log", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool HasCopyableSaveFiles(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return false;
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    if (IsCopyableSaveFile(f)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static int CountCopyableSaveFiles(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
+            int count = 0;
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    if (IsCopyableSaveFile(f)) count++;
+                }
+            }
+            catch { }
+            return count;
+        }
+
+        internal static List<SaveFileSpec> CollectCopyableSaveFiles(string dir)
+        {
+            var list = new List<SaveFileSpec>();
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return list;
+            string rootFull = Path.GetFullPath(dir).TrimEnd('\\') + "\\";
+            foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+            {
+                if (!IsCopyableSaveFile(f)) continue;
+                string full = Path.GetFullPath(f);
+                if (!full.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) continue;
+                var fi = new FileInfo(full);
+                list.Add(new SaveFileSpec
+                {
+                    RelativePath = full.Substring(rootFull.Length),
+                    Length = fi.Length
+                });
+            }
+            list.Sort((a, b) => string.Compare(a.RelativePath, b.RelativePath, StringComparison.OrdinalIgnoreCase));
+            return list;
+        }
+
+        public static string ResolveSaveSourceDirectory(string pickedPath, out string titleId)
+        {
+            titleId = null;
+            if (string.IsNullOrWhiteSpace(pickedPath) || !Directory.Exists(pickedPath)) return null;
+            string p = pickedPath.Trim().Trim('"').TrimEnd('\\');
+
+            var nestedCandidates = new List<string>();
+            foreach (string subRootName in new[] { "data", "state" })
+            {
+                string subRoot = Path.Combine(p, subRootName);
+                if (Directory.Exists(subRoot))
+                {
+                    try
+                    {
+                        foreach (string tidDir in Directory.GetDirectories(subRoot))
+                        {
+                            if (IsHexTitleId(Path.GetFileName(tidDir)))
+                                nestedCandidates.Add(Path.Combine(tidDir, "saves"));
+                        }
+                    }
+                    catch { }
+                }
+            }
+            try
+            {
+                foreach (string tidDir in Directory.GetDirectories(p))
+                {
+                    if (IsHexTitleId(Path.GetFileName(tidDir)))
+                        nestedCandidates.Add(Path.Combine(tidDir, "saves"));
+                }
+            }
+            catch { }
+
+            nestedCandidates.Add(Path.Combine(p, "saves"));
+
+            bool sawNestedSavesDir = false;
+            foreach (string c in nestedCandidates)
+            {
+                if (!Directory.Exists(c)) continue;
+                sawNestedSavesDir = true;
+                if (HasCopyableSaveFiles(c))
+                {
+                    titleId = ExtractTitleIdFromPath(c);
+                    return Path.GetFullPath(c).TrimEnd('\\');
+                }
+            }
+
+            // If user selected a parent/emulator folder that already has a nested saves\ folder
+            // (empty or .log-only), never fall back to copying sibling files from the parent folder.
+            if (!sawNestedSavesDir && HasCopyableSaveFiles(p))
+            {
+                titleId = ExtractTitleIdFromPath(p);
+                return Path.GetFullPath(p).TrimEnd('\\');
+            }
+
+            return null;
+        }
+
+        private static string DetectLocalTitleIdInRoot(string rootDir)
+        {
+            string dataDir = Path.Combine(rootDir, "data");
+            if (Directory.Exists(dataDir))
+            {
+                try
+                {
+                    foreach (string d in Directory.GetDirectories(dataDir))
+                    {
+                        string name = Path.GetFileName(d);
+                        if (IsHexTitleId(name)) return name.ToUpperInvariant();
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static string BuildUniqueBackupPath(string tidDir)
+        {
+            string stamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string basePath = Path.Combine(tidDir, "saves_backup_" + stamp);
+            if (!Directory.Exists(basePath) && !File.Exists(basePath)) return basePath;
+            for (int i = 1; i <= 999; i++)
+            {
+                string cand = basePath + "_" + i.ToString("00");
+                if (!Directory.Exists(cand) && !File.Exists(cand)) return cand;
+            }
+            return basePath + "_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+        }
+
+        private static void TryDeleteDirectoryQuiet(string dir)
+        {
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+            try
+            {
+                foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                {
+                    try
+                    {
+                        FileAttributes attrs = File.GetAttributes(f);
+                        if ((attrs & FileAttributes.ReadOnly) != 0)
+                            File.SetAttributes(f, attrs & ~FileAttributes.ReadOnly);
+                    }
+                    catch { }
+                }
+                Directory.Delete(dir, true);
+            }
+            catch { }
+        }
+
+        private static bool IsSubPathOf(string candidateChild, string parentDir)
+        {
+            string childNorm = Path.GetFullPath(candidateChild).TrimEnd('\\');
+            string parentNorm = Path.GetFullPath(parentDir).TrimEnd('\\') + "\\";
+            return childNorm.StartsWith(parentNorm, StringComparison.OrdinalIgnoreCase);
+        }
+
         public Dictionary<string, object> BackupCurrentSave(string overrideTitleId)
         {
             string tid = !string.IsNullOrEmpty(overrideTitleId) ? overrideTitleId : (DetectLocalTitleId() ?? "7952987A");
-            string curSaves = Path.Combine(_rootDir, "data", tid, "saves");
-            if (!Directory.Exists(curSaves) || Directory.GetFiles(curSaves, "*", SearchOption.AllDirectories).Length == 0)
+            string tidDir = Path.Combine(_rootDir, "data", tid);
+            string curSaves = Path.Combine(tidDir, "saves");
+            if (!Directory.Exists(curSaves) || !HasCopyableSaveFiles(curSaves))
                 throw new InvalidOperationException("Não há save ativo em data\\" + tid + "\\saves para fazer backup.");
 
-            string bkpName = "saves_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss");
-            string bkpDir = Path.Combine(_rootDir, "data", tid, bkpName);
-            CopyDirectoryRecursive(curSaves, bkpDir);
+            string bkpDir = BuildUniqueBackupPath(tidDir);
+            string bkpName = Path.GetFileName(bkpDir);
+            string tmpBkp = Path.Combine(tidDir, ".saves_backup_tmp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                var files = CollectCopyableSaveFiles(curSaves);
+                if (files.Count == 0)
+                    throw new InvalidOperationException("Não há save ativo em data\\" + tid + "\\saves para fazer backup.");
+                CopySaveFilesToStaging(curSaves, tmpBkp, files, null);
+                VerifyStagedSaveFiles(tmpBkp, files, null);
+                Directory.Move(tmpBkp, bkpDir);
+            }
+            catch
+            {
+                TryDeleteDirectoryQuiet(tmpBkp);
+                throw;
+            }
             EmitLog("[Save] Backup criado: " + bkpDir);
             return new Dictionary<string, object> { { "backupName", bkpName }, { "path", bkpDir } };
         }
@@ -927,27 +1126,217 @@ namespace MenyooInstantLauncher
         public Dictionary<string, object> ImportSaveFromDirectory(string sourceDir, string titleId)
         {
             if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de importar um save.");
+            return ImportSaveFromDirectoryCore(_rootDir, sourceDir, titleId, false, EmitLog, SaveImportTestHook);
+        }
+
+        private static void CopySaveFilesToStaging(string sourceFull, string stagingDir, List<SaveFileSpec> expectedFiles, Action<string> faultHook)
+        {
+            Directory.CreateDirectory(stagingDir);
+            for (int i = 0; i < expectedFiles.Count; i++)
+            {
+                if (faultHook != null && i == 0) faultHook("copy");
+                SaveFileSpec spec = expectedFiles[i];
+                string srcFile = Path.Combine(sourceFull, spec.RelativePath);
+                string dstFile = Path.Combine(stagingDir, spec.RelativePath);
+                string dstParent = Path.GetDirectoryName(dstFile);
+                if (!string.IsNullOrEmpty(dstParent)) Directory.CreateDirectory(dstParent);
+                File.Copy(srcFile, dstFile, true);
+            }
+        }
+
+        private static void VerifyStagedSaveFiles(string stagingDir, List<SaveFileSpec> expectedFiles, Action<string> faultHook)
+        {
+            if (faultHook != null) faultHook("verify");
+            if (expectedFiles == null || expectedFiles.Count == 0)
+                throw new InvalidOperationException("Nenhum arquivo válido foi copiado para a pasta temporária.");
+
+            int stagedCount = 0;
+            foreach (string f in Directory.EnumerateFiles(stagingDir, "*", SearchOption.AllDirectories))
+            {
+                if (!IsCopyableSaveFile(f))
+                    throw new IOException("Arquivo não aceito pela regra de cópia encontrado no staging: " + Path.GetFileName(f));
+                stagedCount++;
+            }
+            if (stagedCount != expectedFiles.Count)
+                throw new IOException(string.Format("Verificação do staging falhou: esperados {0} arquivo(s), copiados {1}.", expectedFiles.Count, stagedCount));
+
+            for (int i = 0; i < expectedFiles.Count; i++)
+            {
+                SaveFileSpec spec = expectedFiles[i];
+                string stagedFile = Path.Combine(stagingDir, spec.RelativePath);
+                if (!File.Exists(stagedFile))
+                    throw new IOException("Arquivo esperado ausente após cópia temporária: " + spec.RelativePath);
+                long actualLen = new FileInfo(stagedFile).Length;
+                if (actualLen != spec.Length)
+                    throw new IOException(string.Format("Tamanho divergente após cópia temporária em {0}: esperado {1} B, obtido {2} B.", spec.RelativePath, spec.Length, actualLen));
+            }
+        }
+
+        public static Dictionary<string, object> ImportSaveFromDirectoryCore(
+            string rootDir,
+            string sourceDir,
+            string titleId,
+            bool requireExplicitOrLocalTitleId,
+            Action<string> emitLog,
+            Action<string> faultHook)
+        {
+            if (string.IsNullOrEmpty(rootDir))
+                throw new ArgumentException("Diretório raiz do launcher inválido.");
             if (string.IsNullOrEmpty(sourceDir) || !Directory.Exists(sourceDir))
                 throw new ArgumentException("Pasta de save inválida.");
 
-            string tid = !string.IsNullOrEmpty(titleId) ? titleId : (ExtractTitleIdFromPath(sourceDir) ?? DetectLocalTitleId() ?? "7952987A");
-            string destSaves = Path.Combine(_rootDir, "data", tid, "saves");
-            if (string.Equals(Path.GetFullPath(sourceDir).TrimEnd('\\'), Path.GetFullPath(destSaves).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Origem e destino do save são iguais.");
+            // 1) Resolve source directory and verify accepted (non-.log) files BEFORE touching active save
+            string resolvedTid;
+            string resolvedSource = ResolveSaveSourceDirectory(sourceDir, out resolvedTid);
+            if (string.IsNullOrEmpty(resolvedSource))
+                throw new InvalidOperationException("Nenhum arquivo de save válido encontrado na pasta selecionada (pastas vazias ou contendo apenas arquivos .log são recusadas). O save ativo não foi alterado.");
 
-            string bkpCreated = "";
-            if (Directory.Exists(destSaves) && Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length > 0)
+            string tid = !string.IsNullOrEmpty(titleId)
+                ? titleId.Trim().ToUpperInvariant()
+                : (resolvedTid ?? ExtractTitleIdFromPath(sourceDir) ?? DetectLocalTitleIdInRoot(rootDir));
+            if (string.IsNullOrEmpty(tid))
             {
-                var bkp = BackupCurrentSave(tid);
-                bkpCreated = GetStr(bkp, "backupName", "");
-                Directory.Delete(destSaves, true);
+                if (requireExplicitOrLocalTitleId)
+                    throw new InvalidOperationException("Não foi possível identificar o ID do título para este save.");
+                tid = "7952987A";
             }
 
-            CopyDirectoryRecursive(sourceDir, destSaves);
-            int copied = Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length;
-            string msg = string.Format("Save importado ({0} arquivos){1}.", copied, string.IsNullOrEmpty(bkpCreated) ? "" : (" · Backup criado: " + bkpCreated));
-            EmitLog("[Save] " + msg);
-            return new Dictionary<string, object> { { "copiedFiles", copied }, { "backupName", bkpCreated }, { "message", msg } };
+            string tidDir = Path.Combine(rootDir, "data", tid);
+            string destSaves = Path.Combine(tidDir, "saves");
+            string srcFull = Path.GetFullPath(resolvedSource).TrimEnd('\\');
+            string destFull = Path.GetFullPath(destSaves).TrimEnd('\\');
+
+            if (string.Equals(srcFull, destFull, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Origem e destino do save são iguais.");
+            if (IsSubPathOf(destFull, srcFull) || IsSubPathOf(srcFull, destFull))
+                throw new InvalidOperationException("A pasta de origem não pode conter nem estar dentro da pasta de save ativa.");
+
+            List<SaveFileSpec> expectedFiles = CollectCopyableSaveFiles(srcFull);
+            if (expectedFiles.Count == 0)
+                throw new InvalidOperationException("Nenhum arquivo de save válido encontrado na pasta selecionada (pastas vazias ou contendo apenas arquivos .log são recusadas). O save ativo não foi alterado.");
+
+            // 2) Copy to a temporary staging directory on the SAME volume and verify BEFORE touching active save
+            Directory.CreateDirectory(tidDir);
+            string stagingDir = Path.Combine(tidDir, ".saves_import_tmp_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                CopySaveFilesToStaging(srcFull, stagingDir, expectedFiles, faultHook);
+                VerifyStagedSaveFiles(stagingDir, expectedFiles, faultHook);
+            }
+            catch (Exception stageEx)
+            {
+                TryDeleteDirectoryQuiet(stagingDir);
+                if (emitLog != null) emitLog("[Save] Importação cancelada na etapa de cópia/verificação (save ativo preservado): " + stageEx.Message);
+                throw new IOException("Falha ao preparar a cópia do save (" + stageEx.Message + "). O save ativo não foi alterado.", stageEx);
+            }
+
+            // 3) Backup active save (same-volume atomic move) and swap staging into active saves\
+            string backupDir = null;
+            string backupName = "";
+            string emptyOldDir = null;
+            bool movedOriginal = false;
+
+            try
+            {
+                if (Directory.Exists(destFull))
+                {
+                    bool hasExistingAnyFile = false;
+                    foreach (string existingFile in Directory.EnumerateFiles(destFull, "*", SearchOption.AllDirectories))
+                    {
+                        hasExistingAnyFile = true;
+                        break;
+                    }
+
+                    if (hasExistingAnyFile)
+                    {
+                        backupDir = BuildUniqueBackupPath(tidDir);
+                        backupName = Path.GetFileName(backupDir);
+                        Directory.Move(destFull, backupDir);
+                        movedOriginal = true;
+                        if (emitLog != null) emitLog("[Save] Backup do save ativo criado em: " + backupDir);
+                    }
+                    else
+                    {
+                        emptyOldDir = Path.Combine(tidDir, ".saves_empty_old_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                        Directory.Move(destFull, emptyOldDir);
+                    }
+                }
+            }
+            catch (Exception bkpEx)
+            {
+                TryDeleteDirectoryQuiet(stagingDir);
+                if (emitLog != null) emitLog("[Save] Falha ao mover o save ativo para backup (save ativo preservado): " + bkpEx.Message);
+                throw new IOException("Falha ao criar o backup do save ativo (" + bkpEx.Message + "). O save ativo permaneceu inalterado.", bkpEx);
+            }
+
+            try
+            {
+                if (faultHook != null) faultHook("swap");
+                Directory.Move(stagingDir, destFull);
+            }
+            catch (Exception swapEx)
+            {
+                if (movedOriginal && !string.IsNullOrEmpty(backupDir) && Directory.Exists(backupDir))
+                {
+                    bool restored = false;
+                    Exception rollbackErr = null;
+                    try
+                    {
+                        if (faultHook != null) faultHook("rollback");
+                        if (!Directory.Exists(destFull))
+                        {
+                            Directory.Move(backupDir, destFull);
+                            restored = true;
+                        }
+                    }
+                    catch (Exception rEx)
+                    {
+                        rollbackErr = rEx;
+                    }
+
+                    // Only clean staging when original is safely restored or preserved in backupDir
+                    if (restored || Directory.Exists(backupDir))
+                        TryDeleteDirectoryQuiet(stagingDir);
+
+                    if (restored)
+                    {
+                        if (emitLog != null) emitLog("[Save] Falha na troca do save; original restaurado com sucesso (" + swapEx.Message + ").");
+                        throw new IOException("Falha ao concluir a troca do save (" + swapEx.Message + "). O save ativo original foi restaurado sem perda.", swapEx);
+                    }
+
+                    if (emitLog != null) emitLog("[Save] ERRO CRÍTICO: falha ao restaurar save original; backup preservado em: " + backupDir);
+                    throw new IOException(
+                        "Falha ao concluir a troca do save (" + swapEx.Message + ") e falha ao restaurar automaticamente (" +
+                        (rollbackErr != null ? rollbackErr.Message : "destino ocupado") + "). " +
+                        "Seu save original foi preservado em: " + backupDir,
+                        swapEx);
+                }
+
+                if (!string.IsNullOrEmpty(emptyOldDir) && Directory.Exists(emptyOldDir) && !Directory.Exists(destFull))
+                {
+                    try { Directory.Move(emptyOldDir, destFull); } catch { }
+                }
+                TryDeleteDirectoryQuiet(stagingDir);
+                if (emitLog != null) emitLog("[Save] Falha na troca do save: " + swapEx.Message);
+                throw new IOException("Falha ao concluir a troca do save (" + swapEx.Message + ").", swapEx);
+            }
+
+            if (!string.IsNullOrEmpty(emptyOldDir))
+                TryDeleteDirectoryQuiet(emptyOldDir);
+
+            int copied = CountCopyableSaveFiles(destFull);
+            string msg = string.Format("Save importado ({0} arquivos){1}.", copied, string.IsNullOrEmpty(backupName) ? "" : (" · Backup criado: " + backupName));
+            if (emitLog != null) emitLog("[Save] " + msg);
+            return new Dictionary<string, object>
+            {
+                { "copiedFiles", copied },
+                { "backupName", backupName },
+                { "backupPath", backupDir ?? "" },
+                { "sourcePath", srcFull },
+                { "destPath", destFull },
+                { "titleId", tid },
+                { "message", msg }
+            };
         }
 
         public void DeleteBackupById(string saveId)

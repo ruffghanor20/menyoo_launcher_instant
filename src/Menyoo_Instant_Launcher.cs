@@ -252,19 +252,100 @@ namespace MenyooInstantLauncher
                 string r6 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"6\",\"type\":\"profiles.save\",\"payload\":{\"name\":\"Vice Test\",\"config\":{\"runtime\":3,\"console\":\"series-s\",\"modMenu\":0},\"graphics\":{\"resolution\":\"1920x1080\"}}}");
                 check("Profiles.SaveAndAtomicJson", r6.Contains("\"ok\":true") && File.Exists(Path.Combine(tempRoot, "launcher-ui.json")), r6);
 
-                // 7. Save backup before restore & data preservation
+                // 7. Save import integrity: empty/.log rejection, nested discovery, pre-backup, copy/verify/swap/rollback safety
                 string activeSaveDir = Path.Combine(tempRoot, "data", "7952987A", "saves");
+                string tidRoot = Path.Combine(tempRoot, "data", "7952987A");
                 string extSaveDir = Path.Combine(tempRoot, "ext_save");
+                string emptySaveDir = Path.Combine(tempRoot, "empty_save");
+                string logOnlySaveDir = Path.Combine(tempRoot, "log_only_save");
+                string nestedLogOnlyParent = Path.Combine(tempRoot, "nested_log_parent");
+                string nestedValidParent = Path.Combine(tempRoot, "nested_valid_parent");
                 Directory.CreateDirectory(activeSaveDir);
                 Directory.CreateDirectory(extSaveDir);
+                Directory.CreateDirectory(emptySaveDir);
+                Directory.CreateDirectory(logOnlySaveDir);
+                Directory.CreateDirectory(Path.Combine(nestedLogOnlyParent, "data", "7952987A", "saves"));
+                Directory.CreateDirectory(Path.Combine(nestedValidParent, "data", "7952987A", "saves"));
                 File.WriteAllText(Path.Combine(activeSaveDir, "slot0.sav"), "OLD_SAVE_DATA");
                 File.WriteAllText(Path.Combine(extSaveDir, "slot0.sav"), "NEW_SAVE_DATA");
+                File.WriteAllText(Path.Combine(extSaveDir, "ignored.log"), "SHOULD_NOT_BE_COPIED");
+                File.WriteAllText(Path.Combine(logOnlySaveDir, "debug.log"), "ONLY_LOG");
+                File.WriteAllText(Path.Combine(nestedLogOnlyParent, "larp.exe"), "DUMMY_PARENT_EXE");
+                File.WriteAllText(Path.Combine(nestedLogOnlyParent, "data", "7952987A", "saves", "trace.log"), "ONLY_LOG_NESTED");
+                File.WriteAllText(Path.Combine(nestedValidParent, "larp.exe"), "DUMMY_PARENT_EXE");
+                File.WriteAllText(Path.Combine(nestedValidParent, "data", "7952987A", "saves", "slot0.sav"), "NESTED_SAVE_DATA");
+                File.WriteAllText(Path.Combine(nestedValidParent, "data", "7952987A", "saves", "run.log"), "IGNORE_ME");
+
+                // 7a. Reject empty folder without touching active save or creating backup
+                bool emptyRejected = false;
+                try { svc.ImportSaveFromDirectory(emptySaveDir, "7952987A"); } catch (InvalidOperationException) { emptyRejected = true; }
+                bool logOnlyRejected = false;
+                try { svc.ImportSaveFromDirectory(logOnlySaveDir, "7952987A"); } catch (InvalidOperationException) { logOnlyRejected = true; }
+                bool nestedLogRejected = false;
+                try { svc.ImportSaveFromDirectory(nestedLogOnlyParent, null); } catch (InvalidOperationException) { nestedLogRejected = true; }
+                int backupsAfterReject = Directory.GetDirectories(tidRoot, "saves_backup_*").Length;
+                check("Saves.RejectEmptyAndLogOnlyWithoutTouchingActive",
+                    emptyRejected && logOnlyRejected && nestedLogRejected && backupsAfterReject == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "empty=" + emptyRejected + " logOnly=" + logOnlyRejected + " nestedLog=" + nestedLogRejected + " bkps=" + backupsAfterReject);
+
+                // 7b. Simulated copy failure leaves active save untouched & cleans temp staging
+                bool copyFailed = false;
+                svc.SaveImportTestHook = stage => { if (stage == "copy") throw new IOException("SIMULATED_COPY_IO_ERROR"); };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException) { copyFailed = true; }
+                svc.SaveImportTestHook = null;
+                int tmpLeftAfterCopy = Directory.GetDirectories(tidRoot, ".saves_import_tmp_*").Length;
+                check("Saves.CopyFailurePreservesActiveAndCleansStaging",
+                    copyFailed && tmpLeftAfterCopy == 0 && Directory.GetDirectories(tidRoot, "saves_backup_*").Length == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "copyFailed=" + copyFailed + " tmpLeft=" + tmpLeftAfterCopy);
+
+                // 7c. Simulated swap failure rolls back original active save cleanly
+                bool swapFailedRolledBack = false;
+                svc.SaveImportTestHook = stage => { if (stage == "swap") throw new IOException("SIMULATED_SWAP_IO_ERROR"); };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException ex) { swapFailedRolledBack = ex.Message.Contains("restaurado"); }
+                svc.SaveImportTestHook = null;
+                int tmpLeftAfterSwap = Directory.GetDirectories(tidRoot, ".saves_import_tmp_*").Length;
+                int bkpsAfterRollback = Directory.GetDirectories(tidRoot, "saves_backup_*").Length;
+                check("Saves.SwapFailureRollsBackOriginal",
+                    swapFailedRolledBack && tmpLeftAfterSwap == 0 && bkpsAfterRollback == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "rolledBack=" + swapFailedRolledBack + " tmpLeft=" + tmpLeftAfterSwap + " bkps=" + bkpsAfterRollback);
+
+                // 7d. Simulated swap + rollback double failure preserves backup and reports its path
+                string preservedBackupMsg = "";
+                svc.SaveImportTestHook = stage =>
+                {
+                    if (stage == "swap") throw new IOException("SIMULATED_SWAP_FAIL");
+                    if (stage == "rollback") throw new IOException("SIMULATED_ROLLBACK_FAIL");
+                };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException ex) { preservedBackupMsg = ex.Message; }
+                svc.SaveImportTestHook = null;
+                string[] preservedBkps = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool doubleFailPreserved = preservedBkps.Length == 1 &&
+                    preservedBackupMsg.Contains(preservedBkps[0]) &&
+                    File.ReadAllText(Path.Combine(preservedBkps[0], "slot0.sav")) == "OLD_SAVE_DATA";
+                check("Saves.DoubleFailurePreservesBackupAndShowsPath", doubleFailPreserved, "bkps=" + preservedBkps.Length + " msg=" + preservedBackupMsg);
+                // Restore active save from preserved backup to continue valid import tests
+                if (preservedBkps.Length == 1 && !Directory.Exists(activeSaveDir))
+                    Directory.Move(preservedBkps[0], activeSaveDir);
+
+                // 7e. Valid direct import (ignores .log, backs up active) + nested parent import
                 svc.ImportSaveFromDirectory(extSaveDir, "7952987A");
-                string[] backups = Directory.GetDirectories(Path.Combine(tempRoot, "data", "7952987A"), "saves_backup_*");
-                check("Saves.PreBackupBeforeOverwrite",
-                    backups.Length == 1 && File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NEW_SAVE_DATA" &&
-                    File.ReadAllText(Path.Combine(backups[0], "slot0.sav")) == "OLD_SAVE_DATA",
-                    "backups=" + backups.Length);
+                string[] backups = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool directOk = backups.Length == 1 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NEW_SAVE_DATA" &&
+                    !File.Exists(Path.Combine(activeSaveDir, "ignored.log")) &&
+                    File.ReadAllText(Path.Combine(backups[0], "slot0.sav")) == "OLD_SAVE_DATA";
+                svc.ImportSaveFromDirectory(nestedValidParent, null);
+                string[] backupsAfterNested = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool nestedOk = backupsAfterNested.Length == 2 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NESTED_SAVE_DATA" &&
+                    !File.Exists(Path.Combine(activeSaveDir, "larp.exe")) &&
+                    !File.Exists(Path.Combine(activeSaveDir, "run.log"));
+                check("Saves.PreBackupBeforeOverwriteAndNestedImport",
+                    directOk && nestedOk,
+                    "directOk=" + directOk + " nestedOk=" + nestedOk + " backups=" + backupsAfterNested.Length);
 
                 // 8. Selective cache clear (cache vs cache_vodka) + data/ protection + unauthorized target block
                 string c1 = Path.Combine(tempRoot, "cache");
@@ -3644,56 +3725,10 @@ namespace MenyooInstantLauncher
 
         private string ResolveSavesDir(string pickedPath, out string titleId)
         {
-            titleId = null;
-            if (string.IsNullOrWhiteSpace(pickedPath) || !Directory.Exists(pickedPath)) return null;
-            string p = pickedPath.Trim().Trim('"').TrimEnd('\\');
-
-            var candidates = new List<string>();
-            foreach (string subRootName in new[] { "data", "state" })
-            {
-                string subRoot = Path.Combine(p, subRootName);
-                if (Directory.Exists(subRoot))
-                {
-                    try
-                    {
-                        foreach (string tidDir in Directory.GetDirectories(subRoot))
-                        {
-                            if (IsHexTitleId(Path.GetFileName(tidDir)))
-                                candidates.Add(Path.Combine(tidDir, "saves"));
-                        }
-                    }
-                    catch { }
-                }
-            }
-            try
-            {
-                foreach (string tidDir in Directory.GetDirectories(p))
-                {
-                    if (IsHexTitleId(Path.GetFileName(tidDir)))
-                        candidates.Add(Path.Combine(tidDir, "saves"));
-                }
-            }
-            catch { }
-
-            candidates.Add(Path.Combine(p, "saves"));
-            candidates.Add(p);
-
-            foreach (string c in candidates)
-            {
-                if (Directory.Exists(c))
-                {
-                    try
-                    {
-                        if (Directory.GetFiles(c, "*", SearchOption.AllDirectories).Length > 0)
-                        {
-                            titleId = ExtractTitleIdFromPath(c) ?? DetectLocalTitleId();
-                            return c;
-                        }
-                    }
-                    catch { }
-                }
-            }
-            return null;
+            string resolved = LauncherService.ResolveSaveSourceDirectory(pickedPath, out titleId);
+            if (!string.IsNullOrEmpty(resolved) && string.IsNullOrEmpty(titleId))
+                titleId = DetectLocalTitleId();
+            return resolved;
         }
 
         private static DateTime GetNewestSaveFileTimeUtc(string dir)
@@ -3702,8 +3737,9 @@ namespace MenyooInstantLauncher
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return newest;
             try
             {
-                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
                 {
+                    if (!LauncherService.IsCopyableSaveFile(f)) continue;
                     DateTime t = File.GetLastWriteTimeUtc(f);
                     if (t > newest) newest = t;
                 }
@@ -3731,7 +3767,7 @@ namespace MenyooInstantLauncher
                         string norm = Path.GetFullPath(savesPath).TrimEnd('\\');
                         if (norm.StartsWith(ownDataRoot + "\\", StringComparison.OrdinalIgnoreCase)) continue;
                         if (seen.Contains(norm)) continue;
-                        if (Directory.GetFiles(norm, "*", SearchOption.AllDirectories).Length > 0)
+                        if (LauncherService.HasCopyableSaveFiles(norm))
                         {
                             seen.Add(norm);
                             found.Add(norm);
@@ -3794,8 +3830,7 @@ namespace MenyooInstantLauncher
                 DateTime curNewestUtc = GetNewestSaveFileTimeUtc(previewDest);
                 bool hasCurrent = curNewestUtc > DateTime.MinValue;
 
-                int count = 0;
-                try { count = Directory.GetFiles(best, "*", SearchOption.AllDirectories).Length; } catch { }
+                int count = LauncherService.CountCopyableSaveFiles(best);
                 DateTime bestNewestUtc = GetNewestSaveFileTimeUtc(best);
                 string dateLine = bestNewestUtc > DateTime.MinValue
                     ? bestNewestUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
@@ -3891,18 +3926,12 @@ namespace MenyooInstantLauncher
 
             try
             {
-                if (Directory.Exists(destSaves) && Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length > 0)
-                {
-                    string backupDir = Path.Combine(_rootDir, "data", titleId, string.Format("saves_backup_{0:yyyyMMdd-HHmmss}", DateTime.Now));
-                    Directory.Move(destSaves, backupDir);
-                    AppendLog("[Save] Backup do save atual salvo em: " + backupDir);
-                }
-
-                CopyDirectoryRecursive(sourceSaves, destSaves);
-                int copied = Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length;
-                AppendLog(string.Format("[Save] Importados {0} arquivo(s) de save com sucesso! ({1})", copied, sourceSaves));
+                var res = LauncherService.ImportSaveFromDirectoryCore(_rootDir, sourceSaves, titleId, true, AppendLog, null);
+                int copied = LauncherService.GetInt(res, "copiedFiles", 0);
+                string bkpName = LauncherService.GetStr(res, "backupName", "");
+                string bkpLine = string.IsNullOrEmpty(bkpName) ? "" : ("\nBackup do save anterior: " + bkpName);
                 MessageBox.Show(
-                    string.Format("Save importado com sucesso! ({0} arquivos)\n\nNa proxima vez que clicar em INICIAR, seu progresso sera carregado automaticamente.", copied),
+                    string.Format("Save importado com sucesso! ({0} arquivos){1}\n\nNa proxima vez que clicar em INICIAR, seu progresso sera carregado automaticamente.", copied, bkpLine),
                     "Save Importado",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
