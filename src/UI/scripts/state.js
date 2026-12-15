@@ -32,8 +32,8 @@
 
     // FPS e Frame Generation
     { key: 'frame_rate', section: '[picture]', group: 'fps', label: 'Limite de FPS', control: 'select', options: ['default', '30', '40', '60'], tip: 'Taxa alvo de quadros por segundo do título.' },
-    { key: 'frame_generation', section: '[picture]', group: 'fps', label: 'Frame Generation', control: 'segmented', options: ['default', 'off', '2x', '3x', '4x'], tip: 'Quadros gerados entre frames reais. Requer FSR ou DLSS ativo.' },
-    { key: 'frame_generator', section: '[picture]', group: 'fps', label: 'Gerador de Quadros', control: 'segmented', options: ['default', 'fsr', 'dlss'], filterOptionsByVendor: true, tip: 'Motor de geração de quadros (AMD FSR ou NVIDIA DLSS).' },
+    { key: 'frame_generation', section: '[picture]', group: 'fps', label: 'Frame Generation', control: 'segmented', options: ['default', 'off', '2x', '3x', '4x'], tip: 'Quadros gerados entre frames reais (FSR=2x; MVFG/DLSS=2x–4x).' },
+    { key: 'frame_generator', section: '[picture]', group: 'fps', label: 'Gerador de Quadros', control: 'segmented', options: ['default', 'fsr', 'mvfg', 'dlss'], filterOptionsByVendor: true, tip: 'Motor de geração de quadros (AMD FSR 2x, MVFG 2x–4x em AMD/NV, ou NVIDIA DLSS).' },
 
     // Upscaling
     { key: 'upscaler', section: '[picture]', group: 'upscaling', label: 'Upscaler', control: 'segmented', options: ['default', 'off', 'fsr', 'dlss'], filterOptionsByVendor: true, tip: 'Substitui o upscaler interno do jogo por AMD FSR ou NVIDIA DLSS.' },
@@ -64,8 +64,30 @@
 
     // Opções experimentais
     { key: 'grass_lod', section: '[untested]', group: 'experimental', label: 'Distância da Grama (LOD)', control: 'select', options: ['default', '0.25', '0.5', '0.75', '1', '1.5', '2'], tip: 'Escala de distância de detalhamento da vegetação.' },
-    { key: 'async_compute_enabled', section: '[untested]', group: 'experimental', label: 'Async Compute GPU', control: 'segmented', options: TRI_STATE, tip: 'Permite tarefas paralelas na fila de compute da GPU.' },
-    { key: 'first_person', section: '[picture]', group: 'experimental', label: 'Câmera 1ª Pessoa (VODKA)', control: 'segmented', options: TRI_STATE, runtimes: ['vodka'], tip: 'Recurso específico do emulador VODKA v0.7.0.' }
+    { key: 'async_compute_enabled', section: '[untested]', group: 'experimental', label: 'Async Compute GPU', control: 'segmented', options: TRI_STATE, tip: 'Permite tarefas paralelas na fila de compute da GPU (ótimo ganho em AMD RDNA).' },
+    { key: 'vrs_enabled', section: '[untested]', group: 'experimental', label: 'Variable Rate Shading (VRS)', control: 'segmented', options: TRI_STATE, tip: 'Reduz custo de shading em áreas menos detalhadas (nativo em RDNA 2/3 e RTX).' },
+    { key: 'first_person', section: '[picture]', group: 'experimental', label: 'Câmera 1ª Pessoa (VODKA)', control: 'segmented', options: TRI_STATE, runtimes: ['vodka'], tip: 'Recurso específico do emulador VODKA v0.7.x.' },
+
+    // RT Leve & Otimizações Avançadas ([untested] — Estilo Ultra FPS)
+    { key: 'bvh_quality', section: '[untested]', group: 'rt_perf', label: 'Ray Tracing BVH', control: 'select', options: Q_LEVELS, tip: 'Qualidade da estrutura BVH de Ray Tracing (low reduz muito VRAM e travamentos de GPU).' },
+    { key: 'rt_directional_shadows', section: '[untested]', group: 'rt_perf', label: 'Sombras Solares RT', control: 'select', options: Q_LEVELS, tip: 'Qualidade das sombras direcionais por Ray Tracing.' },
+    { key: 'rt_local_shadows', section: '[untested]', group: 'rt_perf', label: 'Sombras Locais RT', control: 'select', options: Q_LEVELS, tip: 'Qualidade das sombras locais por Ray Tracing.' },
+    { key: 'rt_lod_light_shadows', section: '[untested]', group: 'rt_perf', label: 'Sombras RT Distantes (LOD)', control: 'segmented', options: TRI_STATE, tip: 'Desligar economiza bastante GPU em cenas abertas da cidade.' },
+    { key: 'tree_tessellation_enabled', section: '[untested]', group: 'rt_perf', label: 'Tesselação de Árvores', control: 'segmented', options: TRI_STATE, tip: 'Desligar reduz fortemente o custo em áreas com muita vegetação.' },
+    { key: 'object_detail_distance', section: '[untested]', group: 'rt_perf', label: 'Distância de Objetos (LOD)', control: 'select', options: ['default', '0.25', '0.5', '0.75', '1', '1.5', '2'], tip: 'Escala de distância de detalhe de objetos (0.5 reduz draw calls e RAM).' },
+    { key: 'small_cull_threshold', section: '[untested]', group: 'rt_perf', label: 'Culling de Objetos Pequenos', control: 'select', options: ['default', '0', '1', '2', '4'], tip: 'Descarta objetos minúsculos distantes mais cedo (2 = ótimo ganho).' },
+    { key: 'ssro_sample_count', section: '[untested]', group: 'rt_perf', label: 'Amostras SSR/SSAO', control: 'select', options: ['default', '1', '2', '4', '8'], tip: 'Quantidade de amostras de reflexo/oclusão em tela (2 = leve e limpo).' },
+    { key: 'shadow_particle_shadows', section: '[untested]', group: 'rt_perf', label: 'Sombras de Partículas', control: 'segmented', options: TRI_STATE, tip: 'Sombras geradas por fumaça e partículas.' },
+    { key: 'directional_screen_space_shadow_quality', section: '[untested]', group: 'rt_perf', label: 'Sombras Screen-Space', control: 'select', options: ['default', '0', '1', '2', '3'], tip: '0 desliga sombras de contato screen-space para ganhar FPS.' },
+    { key: 'mirror_quality', section: '[untested]', group: 'rt_perf', label: 'Qualidade de Espelhos', control: 'select', options: Q_LEVELS, tip: 'Qualidade de reflexos em espelhos e retrovisores.' },
+    { key: 'subsurface_scatter_quality', section: '[untested]', group: 'rt_perf', label: 'Subsurface Scattering', control: 'select', options: Q_LEVELS, tip: 'Dispersão de luz na pele e folhagens.' },
+    { key: 'decal_quality', section: '[untested]', group: 'rt_perf', label: 'Qualidade de Decais', control: 'select', options: Q_LEVELS, tip: 'Marcas de pneu, impactos e sujeira no cenário.' },
+    { key: 'deepsurface_quality', section: '[untested]', group: 'rt_perf', label: 'Deformação de Superfície', control: 'select', options: Q_LEVELS, tip: 'Profundidade em lama, areia e superfícies deformáveis.' },
+    { key: 'fur_display_quality', section: '[untested]', group: 'rt_perf', label: 'Pelos / Fur', control: 'select', options: Q_LEVELS, tip: 'Detalhe de pelos de animais e tecidos.' },
+    { key: 'hair_simulation_quality', section: '[untested]', group: 'rt_perf', label: 'Simulação de Cabelo', control: 'select', options: Q_LEVELS, tip: 'Física de fios de cabelo.' },
+    { key: 'pom_quality', section: '[untested]', group: 'rt_perf', label: 'Parallax Occlusion (POM)', control: 'select', options: Q_LEVELS, tip: 'Relevo em calçadas, tijolos e paredes.' },
+    { key: 'imposter_quality', section: '[untested]', group: 'rt_perf', label: 'Imposters Distantes', control: 'select', options: Q_LEVELS, tip: 'Qualidade de árvores e estruturas distantes.' },
+    { key: 'lens_flares_screen_res_div_exponent', section: '[untested]', group: 'rt_perf', label: 'Resolução de Lens Flares', control: 'select', options: ['default', '0', '1', '2', '3'], tip: 'Divisor de resolução dos reflexos de lente (2 = mais leve).' }
   ];
 
   var GRAPHICS_GROUPS = [
@@ -75,7 +97,8 @@
     { id: 'latency', title: 'Latência de Driver' },
     { id: 'post', title: 'Pós-processamento e Memória de Textura' },
     { id: 'quality', title: 'Qualidade Visual [untested]' },
-    { id: 'experimental', title: 'Opções Experimentais' }
+    { id: 'experimental', title: 'Opções Experimentais' },
+    { id: 'rt_perf', title: 'RT Leve & Otimizações Ultra FPS [untested]' }
   ];
 
   var HOTKEYS = [
@@ -303,6 +326,52 @@
     for (var i = 0; i < GRAPHICS_SCHEMA.length; i++) out[GRAPHICS_SCHEMA[i].key] = 'default';
 
     if (presetName === 'padroes') return out;
+
+    if (presetName === 'ultra-fps') {
+      out.resolution = '1920x1080';
+      out.frame_rate = '60';
+      out.upscaler = hw.isNvidia ? 'dlss' : 'fsr';
+      out.upscaler_mode = 'balanced';
+      out.upscaler_sharpening = '0.8';
+      out.frame_generation = hw.isNvidia ? '4x' : '3x';
+      out.frame_generator = hw.isNvidia ? 'dlss' : 'mvfg';
+      out.antilag2 = hw.isAmd ? 'on' : 'default';
+      out.reflex = hw.isNvidia ? 'boost' : 'default';
+      out.texture_detail = highVram ? 'full' : '1 level down';
+      out.motion_blur = 'off';
+      out.texture_quality = highVram ? 'high' : 'medium';
+      out.lighting_quality = 'high';
+      out.directional_shadow_quality = 'medium';
+      out.global_illumination_quality = 'medium';
+      out.reflection_quality = 'medium';
+      out.volumetrics_quality = 'medium';
+      out.water_quality = 'medium';
+      out.local_shadow_quality = 'low';
+      out.mirror_quality = 'low';
+      out.particle_quality = 'low';
+      out.subsurface_scatter_quality = 'low';
+      out.async_compute_enabled = 'on';
+      out.vrs_enabled = 'on';
+      out.bvh_quality = 'low';
+      out.rt_directional_shadows = 'low';
+      out.rt_local_shadows = 'low';
+      out.rt_lod_light_shadows = 'off';
+      out.shadow_particle_shadows = 'off';
+      out.directional_screen_space_shadow_quality = '0';
+      out.ssro_sample_count = '2';
+      out.tree_tessellation_enabled = 'off';
+      out.grass_lod = '0.5';
+      out.object_detail_distance = '0.5';
+      out.small_cull_threshold = '2';
+      out.lens_flares_screen_res_div_exponent = '2';
+      out.decal_quality = 'low';
+      out.deepsurface_quality = 'low';
+      out.fur_display_quality = 'low';
+      out.hair_simulation_quality = 'low';
+      out.pom_quality = 'low';
+      out.imposter_quality = 'low';
+      return out;
+    }
 
     if (presetName === 'desempenho') {
       out.resolution = '1664x936';

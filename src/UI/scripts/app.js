@@ -450,6 +450,15 @@
                 '<option value="4"' + (cfg.workers === '4' ? ' selected' : '') + '>4 (Rápido)</option>' +
                 '<option value="6"' + (cfg.workers === '6' ? ' selected' : '') + '>6 (Máximo)</option>' +
               '</select></div>' +
+            '<div class="field span-12"><label class="field-label" for="emuStreamBudget">Orçamento de Streaming (VRAM/RAM)</label>' +
+              '<select class="select" id="emuStreamBudget">' +
+                '<option value="0"' + ((!cfg.streamBudget || cfg.streamBudget === '0') ? ' selected' : '') + '>Padrão do Console (Recomendado em 16 GB VRAM)</option>' +
+                '<option value="2000"' + (cfg.streamBudget === '2000' ? ' selected' : '') + '>2000 MB (GPUs 8 GB / Economia Máxima de RAM)</option>' +
+                '<option value="2500"' + (cfg.streamBudget === '2500' ? ' selected' : '') + '>2500 MB (Equilibrado 8–12 GB VRAM)</option>' +
+                '<option value="3000"' + (cfg.streamBudget === '3000' ? ' selected' : '') + '>3000 MB (Sessões Longas em 16 GB RAM)</option>' +
+                '<option value="3500"' + (cfg.streamBudget === '3500' ? ' selected' : '') + '>3500 MB (Series S Próximo ao Padrão)</option>' +
+                '<option value="4000"' + (cfg.streamBudget === '4000' ? ' selected' : '') + '>4000 MB (Alto — 12+ GB VRAM)</option>' +
+              '</select></div>' +
           '</div>' +
           '<div class="notice info mt-12">' + I.get('alert') +
             '<div>O <b>Modo de Tela</b> definido aqui é enviado via variável de ambiente e prevalece sobre <code>borderless</code> no <code>settings.ini</code>.</div></div>' +
@@ -472,9 +481,14 @@
                   '</select></div>' +
                 renderSwitchHtml('swRayTracing', 'Ray Tracing BVH (Nextena)', 'Ativa construtor BVH no Nextena (Larp gerencia via F10).', !!cfg.rayTracing)
               : '') +
-            (hw.isNvidia
-              ? '<div class="notice info">' + I.get('sparkles') +
-                  '<div><b>GPU NVIDIA detectada:</b> Opções exclusivas AMD foram ocultadas. Use <b>Heap NV</b> em Saves &amp; Manutenção caso ocorra erro -2005270523.</div></div>'
+            (hw.isNvidia || st.showAllIncompatible
+              ? renderSwitchHtml('swMfgSm86', 'MFG Super Motion (dlssg_sm86 — RTX 20/30)', 'Desbloqueia DLSS Frame Generation 2x–4x em placas RTX 2000/3000 (requer HAGS ligado no Windows) + DLSS Preset K.', !!cfg.mfgSm86) +
+                (!hw.hagsEnabled && cfg.mfgSm86
+                  ? '<div class="notice warn">' + I.get('alert') +
+                      '<div><b>HAGS desligado:</b> O <code>dlssg_sm86</code> requer <b>Agendamento de GPU acelerado por hardware (HAGS)</b> ligado nas Configurações do Windows + reinício do PC.</div></div>'
+                  : '') +
+                '<div class="notice info">' + I.get('sparkles') +
+                  '<div><b>GPU NVIDIA detectada:</b> DLSS Preset K ativo automaticamente. Use <b>Heap NV</b> em Saves &amp; Manutenção caso ocorra erro -2005270523.</div></div>'
               : '') +
           '</div>' +
         '</article>' +
@@ -493,12 +507,14 @@
     $('emuConsole').onchange = function () { st.config.console = this.value; renderChrome(); };
     $('emuPso').onchange = function () { st.config.psoBudget = this.value; renderChrome(); };
     $('emuWorkers').onchange = function () { st.config.workers = this.value; renderChrome(); };
+    if ($('emuStreamBudget')) $('emuStreamBudget').onchange = function () { st.config.streamBudget = this.value; renderChrome(); };
     if ($('emuVrs')) $('emuVrs').onchange = function () { st.config.vrs = this.value; renderChrome(); };
 
     bindSegmented('emuDisplaySeg', function (val) { st.config.display = val; renderChrome(); });
     bindSwitch('swSkipIntro', function (v) { st.config.skipIntro = v; renderChrome(); });
     bindSwitch('swAmdWave32', function (v) { st.config.amdWave32 = v; renderChrome(); });
     bindSwitch('swRayTracing', function (v) { st.config.rayTracing = v; renderChrome(); });
+    bindSwitch('swMfgSm86', function (v) { st.config.mfgSm86 = v; renderEmulator(); renderChrome(); });
     $('btnEmuSave').onclick = saveLauncherConfig;
   }
 
@@ -584,7 +600,7 @@
     }
 
     root.innerHTML =
-      '<div class="page-head"><div><div class="page-eyebrow">settings.ini · 28 Opções Preservadas</div>' +
+      '<div class="page-head"><div><div class="page-eyebrow">settings.ini · 48 Opções Preservadas</div>' +
         '<h1 class="page-title">Gráficos Avançados (F10)</h1>' +
         '<p class="page-desc">Edita <code>settings.ini</code> preservando comentários e chaves extras. ' + (hiddenCount > 0 ? (hiddenCount + ' opção(ões) incompatível(is) ocultada(s) sem perda.') : '') + '</p>' +
       '</div><div class="row">' +
@@ -606,6 +622,7 @@
                 '<input class="input" id="gfxSearchInput" type="text" placeholder="Buscar por nome ou chave INI (ex.: upscaler, shadow, taa)..." value="' + esc(st.gfxSearch) + '">' +
               '</div>' +
               '<div class="row">' +
+                '<button class="btn sm primary" data-preset="ultra-fps" type="button">Ultra FPS (RT Leve)</button>' +
                 '<button class="btn sm" data-preset="gpu-ideal" type="button">GPU Ideal</button>' +
                 '<button class="btn sm" data-preset="desempenho" type="button">Desempenho</button>' +
                 '<button class="btn sm" data-preset="equilibrado" type="button">Equilibrado</button>' +

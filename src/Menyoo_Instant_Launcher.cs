@@ -236,16 +236,17 @@ namespace MenyooInstantLauncher
                 string r4 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"4\",\"type\":\"app.bootstrap\",\"payload\":{}}");
                 check("Bridge.BootstrapOk", r4.Contains("\"ok\":true") && r4.Contains("\"version\":\"" + AppVersion + "\""), r4);
 
-                // 5. settings.ini comment & unknown key preservation
+                // 5. settings.ini comment & unknown key preservation + Ultra FPS RT-Low & MVFG keys
                 string iniDir = Path.Combine(tempRoot, "data", "7952987A");
                 Directory.CreateDirectory(iniDir);
                 string iniPath = Path.Combine(iniDir, "settings.ini");
                 File.WriteAllText(iniPath, "; Original header comment\r\n[picture]\r\n; Keep me\r\nresolution = 1920x1080\r\ncustom_unknown_key = keep_value\r\n[untested]\r\ntexture_quality = high\r\n", new UTF8Encoding(false));
-                string r5 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"5\",\"type\":\"graphics.save\",\"payload\":{\"values\":{\"resolution\":\"2560x1440\",\"antilag2\":\"on\"}}}");
+                string r5 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"5\",\"type\":\"graphics.save\",\"payload\":{\"values\":{\"resolution\":\"2560x1440\",\"antilag2\":\"on\",\"frame_generator\":\"mvfg\",\"frame_generation\":\"3x\",\"bvh_quality\":\"low\",\"rt_directional_shadows\":\"low\",\"async_compute_enabled\":\"on\",\"vrs_enabled\":\"on\"}}}");
                 string savedIni = File.ReadAllText(iniPath, Encoding.UTF8);
                 check("SettingsIni.PreserveCommentsAndUnknownKeys",
                     r5.Contains("\"ok\":true") && savedIni.Contains("; Original header comment") && savedIni.Contains("; Keep me") &&
-                    savedIni.Contains("custom_unknown_key = keep_value") && savedIni.Contains("resolution = 2560x1440") && savedIni.Contains("antilag2 = on"),
+                    savedIni.Contains("custom_unknown_key = keep_value") && savedIni.Contains("resolution = 2560x1440") && savedIni.Contains("antilag2 = on") &&
+                    savedIni.Contains("frame_generator = mvfg") && savedIni.Contains("bvh_quality = low") && savedIni.Contains("vrs_enabled = on"),
                     savedIni);
 
                 // 6. Named profiles CRUD + atomic launcher-ui.json
@@ -1147,11 +1148,11 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner v2026.12.12 / VODKA v0.7.3 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.5 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA-RDNA v1.4.0 | {0} | FSR 4", console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.3 / VODKA-RDNA v1.4.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA-RDNA v1.4.0 ({0}) | {1} | FSR 4/3.1 Auto", GpuArch, console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.3 / VODKA-RDNA v1.4.0 ({0}) | {1} | FSR 4/3.1 Auto", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -1412,7 +1413,7 @@ namespace MenyooInstantLauncher
             });
             header.Controls.Add(new Label
             {
-                Text = "LarpCity v1.3.1 • larp-amd 4.7.2 • VODKA v0.7.3 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.6.0",
+                Text = "LarpCity v1.3.1 • larp-amd 4.7.3 • VODKA v0.7.5 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.6.0",
                 Font = new Font("Segoe UI", 8.1f),
                 ForeColor = Color.FromArgb(182, 224, 234),
                 BackColor = Color.Transparent,
@@ -1594,8 +1595,8 @@ namespace MenyooInstantLauncher
                 "Nextena v1.2.0 (AMD/NV — Zero Preload + Fast Tex Stream)",
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
                 "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
-                "larp-amd v4.7.2 (AMD Radeon Dedicado + HDR10)",
-                "VODKA v0.7.3 / VODKA-RDNA v1.4.0 (NVIDIA DLSS/FG + AMD RDNA + F9/F10 + FOV)",
+                "larp-amd v4.7.3 (AMD Radeon Dedicado + HDR10)",
+                "VODKA v0.7.5 / VODKA-RDNA v1.4.0 (NVIDIA DLSS/FG + MFG sm86 + AMD RDNA + F9/F10)",
                 "Outro Emulador (Personalizado)..."
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();

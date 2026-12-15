@@ -1,7 +1,7 @@
 ﻿param(
     [string]$SourceRoot = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher",
     [string]$LarpCityDir = "C:\Users\Ismael Reichert\Downloads\Larp\bin",
-    [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.2\bin",
+    [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.3\bin",
     [string]$VodkaDir = "C:\Users\Ismael Reichert\Downloads\Vodka",
     [string]$VodkaRdnaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-RDNA-1.4.0\extracted",
     [string]$Out = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher\Menyoo_Instant_Launcher.exe"
@@ -87,14 +87,18 @@ try {
         Add-RuntimeDeps "bin/runtimes/larpcity" $LarpCityDir $false
     }
 
-    # Embedded larp-amd v4.7.2
+    # Embedded larp-amd v4.7.3 (fallback to 4.7.2 if 4.7.3 absent)
+    if (-not (Test-Path (Join-Path $LarpAmdDir "larp.exe"))) {
+        $fallbackLa = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.2\bin"
+        if (Test-Path (Join-Path $fallbackLa "larp.exe")) { $LarpAmdDir = $fallbackLa }
+    }
     if (Test-Path (Join-Path $LarpAmdDir "larp.exe")) {
         Add-ZipFile (Join-Path $LarpAmdDir "larp.exe") "bin/runtimes/larp-amd/larp.exe"
         Add-ZipDir (Join-Path $LarpAmdDir "shader-replace") "bin/runtimes/larp-amd/shader-replace" @()
         Add-RuntimeDeps "bin/runtimes/larp-amd" $LarpAmdDir $true
     }
 
-    # Embedded VODKA v0.7.0 (NVIDIA / General)
+    # Embedded VODKA v0.7.5 (NVIDIA / General)
     if (Test-Path (Join-Path $VodkaDir "vodka.exe")) {
         Add-ZipFile (Join-Path $VodkaDir "vodka.exe") "bin/runtimes/vodka/vodka.exe"
         Add-ZipDir (Join-Path $VodkaDir "shader-replace") "bin/runtimes/vodka/shader-replace" @()

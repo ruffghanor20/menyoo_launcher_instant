@@ -36,7 +36,13 @@ namespace MenyooInstantLauncher
             "motion_blur", "texture_detail", "first_person", "graphics_quality_preset", "texture_quality",
             "global_illumination_quality", "lighting_quality", "directional_shadow_quality",
             "local_shadow_quality", "reflection_quality", "water_quality", "volumetrics_quality",
-            "particle_quality", "grass_lod", "async_compute_enabled"
+            "particle_quality", "grass_lod", "async_compute_enabled",
+            "bvh_quality", "rt_directional_shadows", "rt_local_shadows", "rt_lod_light_shadows",
+            "shadow_particle_shadows", "directional_screen_space_shadow_quality", "ssro_sample_count",
+            "tree_tessellation_enabled", "object_detail_distance", "small_cull_threshold",
+            "mirror_quality", "subsurface_scatter_quality", "decal_quality", "deepsurface_quality",
+            "fur_display_quality", "hair_simulation_quality", "pom_quality", "imposter_quality",
+            "lens_flares_screen_res_div_exponent", "vrs_enabled"
         };
 
         private static readonly HashSet<string> PictureKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -119,7 +125,7 @@ namespace MenyooInstantLauncher
             _hw = HardwareInfo.Detect();
 
             _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" }, Path.Combine(_binDir, "runtimes", "larpcity", "larp.exe"));
-            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
+            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.3", "larp-amd-4.7.3", "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
             _vodkaExe = DetectVodkaExe(
                 downloads,
                 desktop,
@@ -305,6 +311,8 @@ namespace MenyooInstantLauncher
                 { "skipIntro", true },
                 { "amdWave32", _hw.IsAmd && !_hw.IsAmdRdna4 },
                 { "rayTracing", _hw.IsNvidia && _hw.VramGb >= 12.0 },
+                { "mfgSm86", _hw.IsNvidia && File.Exists(Path.Combine(_binDir, "sm86", "version.dll")) },
+                { "streamBudget", "0" },
                 { "modMenu", MOD_MENYOO_ONLY },
                 { "hotkey", "119" },
                 { "language", "pt-BR" }
@@ -332,6 +340,7 @@ namespace MenyooInstantLauncher
             copy["gameValid"] = valid;
             copy["gameExeName"] = valid ? Path.GetFileName(resolved) : "";
             copy["gameDir"] = valid ? titleDir : "";
+            copy["hasSm86"] = File.Exists(Path.Combine(_binDir, "sm86", "version.dll"));
             return copy;
         }
 
@@ -365,6 +374,10 @@ namespace MenyooInstantLauncher
             _config["skipIntro"] = GetBool(incoming, "skipIntro", true);
             _config["amdWave32"] = GetBool(incoming, "amdWave32", false);
             _config["rayTracing"] = GetBool(incoming, "rayTracing", false);
+            _config["mfgSm86"] = GetBool(incoming, "mfgSm86", false);
+            string sbVal = GetStr(incoming, "streamBudget", "0");
+            if (sbVal != "0" && sbVal != "2000" && sbVal != "2500" && sbVal != "3000" && sbVal != "3500" && sbVal != "4000") sbVal = "0";
+            _config["streamBudget"] = sbVal;
             _config["modMenu"] = modMenu;
             _config["hotkey"] = hk;
             _config["language"] = lang;
@@ -405,6 +418,8 @@ namespace MenyooInstantLauncher
                     else if (k == "skip_intro") _config["skipIntro"] = (v != "0");
                     else if (k == "amd_wave32") _config["amdWave32"] = (v == "1");
                     else if (k == "ray_tracing") _config["rayTracing"] = (v == "1");
+                    else if (k == "mfg_sm86") _config["mfgSm86"] = (v == "1");
+                    else if (k == "stream_budget") _config["streamBudget"] = (v == "2000" || v == "2500" || v == "3000" || v == "3500" || v == "4000") ? v : "0";
                     else if (k == "mod_menu" && int.TryParse(v, out num)) _config["modMenu"] = ClampInt(num, 0, 4);
                     else if (k == "hotkey") _config["hotkey"] = v;
                     else if (k == "language") _config["language"] = v;
@@ -435,6 +450,8 @@ namespace MenyooInstantLauncher
             sb.AppendLine("skip_intro=" + (GetBool(_config, "skipIntro", true) ? "1" : "0"));
             sb.AppendLine("amd_wave32=" + (GetBool(_config, "amdWave32", false) ? "1" : "0"));
             sb.AppendLine("ray_tracing=" + (GetBool(_config, "rayTracing", false) ? "1" : "0"));
+            sb.AppendLine("mfg_sm86=" + (GetBool(_config, "mfgSm86", false) ? "1" : "0"));
+            sb.AppendLine("stream_budget=" + GetStr(_config, "streamBudget", "0"));
             sb.AppendLine("mod_menu=" + GetInt(_config, "modMenu", MOD_MENYOO_ONLY));
             sb.AppendLine("hotkey=" + GetStr(_config, "hotkey", "119"));
             sb.AppendLine("language=" + GetStr(_config, "language", "pt-BR"));
@@ -470,17 +487,17 @@ namespace MenyooInstantLauncher
             list.Add(MakeRtCard(RT_AUTO, "Automático (GPU)", "Auto", "Seleciona Darner em NVIDIA RTX e Nextena em AMD/Intel.", "Dinâmico", "AMD / NVIDIA / Intel", autoPath, _hw.IsIntel || (!_hw.IsAmd && !_hw.IsNvidia)));
             list.Add(MakeRtCard(RT_NEXTENA, "Nextena v1.2.0", "Nextena v1.2.0", "Zero-Preload, Fast LIFO Texture Streaming, No-Wait e VRS Hardware.", "v1.2.0", "AMD / NVIDIA", _nextenaExe, false));
             list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense e Heap NV.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
-            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 3.1/FG e suporte completo a mods.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
-            list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.2", "larp-amd 4.7.2", "Build dedicada AMD Radeon com HDR10, Anti-Lag 2 e Compiler Guard.", "v4.7.2", "AMD Radeon", _larpAmdExe, false));
+            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x e suporte completo a mods.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
+            list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.3", "larp-amd 4.7.3", "Build dedicada AMD Radeon (iceboerg00) com HDR10, Anti-Lag 2 e Compiler Guard.", "v4.7.3", "AMD Radeon", _larpAmdExe, false));
             bool isVodkaRdna = !string.IsNullOrEmpty(_vodkaExe) && _vodkaExe.ToLowerInvariant().Contains("rdna");
             list.Add(MakeRtCard(
                 RT_VODKA,
-                isVodkaRdna ? "VODKA-RDNA v1.4.0" : "VODKA v0.7.3",
-                isVodkaRdna ? "VODKA-RDNA 1.4" : "VODKA v0.7.3",
+                isVodkaRdna ? "VODKA-RDNA v1.4.0" : "VODKA v0.7.5",
+                isVodkaRdna ? "VODKA-RDNA 1.4" : "VODKA v0.7.5",
                 isVodkaRdna
                     ? "Build AMD RDNA 2/3/4 (correção de objetos pretos #22/#38, Fast-FP seguro, Even Pacing, cache_vodka)."
-                    : "NVIDIA DLSS/FG, Ray Reconstruction, cache_vodka isolado, Even Pacing, F9/F10 e FOV 1ª pessoa.",
-                isVodkaRdna ? "v1.4.0-rdna" : "v0.7.3",
+                    : "NVIDIA DLSS/FG + MFG sm86 (RTX 20/30), Ray Reconstruction, cache_vodka, Even Pacing, F9/F10 e FOV.",
+                isVodkaRdna ? "v1.4.0-rdna" : "v0.7.5",
                 isVodkaRdna ? "AMD Radeon RDNA" : "NVIDIA / AMD",
                 _vodkaExe,
                 false));
@@ -1564,7 +1581,10 @@ namespace MenyooInstantLauncher
                 _logWriter = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true };
 
                 bool skipIntro = GetBool(_config, "skipIntro", true);
+                string streamBudget = GetStr(_config, "streamBudget", "0");
                 string cliArgs = string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
+                if (isLarp && !string.IsNullOrEmpty(streamBudget) && streamBudget != "0")
+                    cliArgs += " --stream-budget " + streamBudget;
                 if (isLarp && skipIntro) cliArgs += " -- -skipToIIS";
 
                 var psi = new ProcessStartInfo
@@ -1701,6 +1721,20 @@ namespace MenyooInstantLauncher
             {
                 psi.EnvironmentVariables["LARP_COMPILER_GUARD"] = "1";
                 psi.EnvironmentVariables["LARP_BVH_FENCES"] = "1";
+            }
+            if (_hw.IsNvidia)
+            {
+                // DLSS Preset K offers smoother frame pacing on NVIDIA RTX 20/30/40/50
+                psi.EnvironmentVariables["LARP_DLSS_PRESET"] = "K";
+                bool mfgSm86 = GetBool(_config, "mfgSm86", false);
+                string sm86Dll = Path.Combine(_binDir, "sm86", "version.dll");
+                if (mfgSm86 && File.Exists(sm86Dll))
+                {
+                    psi.EnvironmentVariables["LARP_MFG_UNLOCKER"] = sm86Dll;
+                }
+                string streamlineDir = Path.Combine(_binDir, "streamline");
+                if (Directory.Exists(streamlineDir))
+                    psi.EnvironmentVariables["LARP_STREAMLINE_DIR"] = streamlineDir;
             }
             if (amdWave32)
             {
@@ -2102,10 +2136,11 @@ namespace MenyooInstantLauncher
             var targets = new[]
             {
                 Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
-                Tuple.Create("larp-amd (Radeon)", "LarpAmd/larp-amd", "amd-4.7.2"),
-                Tuple.Create("Darner", "DarnerApp/Darner", "v2026.12.12.03"),
+                Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
+                Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.5"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.0"),
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.6.0"),
+                Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
                 Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.3.0")
             };
@@ -2129,24 +2164,6 @@ namespace MenyooInstantLauncher
                 {
                     items.Add(new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
                 }
-            }
-
-            try
-            {
-                string vTag = GitHubUpdater.FetchGiteaLatestTag("https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest");
-                bool vok = !string.IsNullOrEmpty(vTag);
-                items.Add(new Dictionary<string, object>
-                {
-                    { "name", "VODKA Emulator" },
-                    { "localVersion", "v0.7.3" },
-                    { "remoteVersion", vTag },
-                    { "upToDate", vok && string.Equals(vTag, "v0.7.3", StringComparison.OrdinalIgnoreCase) },
-                    { "error", vok ? "" : "Indisponível" }
-                });
-            }
-            catch (Exception ex)
-            {
-                items.Add(new Dictionary<string, object> { { "name", "VODKA Emulator" }, { "localVersion", "v0.7.3" }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
             }
 
             return items;
