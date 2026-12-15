@@ -475,12 +475,12 @@ namespace MenyooInstantLauncher
             bool isVodkaRdna = !string.IsNullOrEmpty(_vodkaExe) && _vodkaExe.ToLowerInvariant().Contains("rdna");
             list.Add(MakeRtCard(
                 RT_VODKA,
-                isVodkaRdna ? "VODKA-RDNA v1.4.0" : "VODKA v0.7.0",
-                isVodkaRdna ? "VODKA-RDNA 1.4" : "VODKA v0.7.0",
+                isVodkaRdna ? "VODKA-RDNA v1.4.0" : "VODKA v0.7.3",
+                isVodkaRdna ? "VODKA-RDNA 1.4" : "VODKA v0.7.3",
                 isVodkaRdna
                     ? "Build AMD RDNA 2/3/4 (correção de objetos pretos #22/#38, Fast-FP seguro, Even Pacing, cache_vodka)."
                     : "NVIDIA DLSS/FG, Ray Reconstruction, cache_vodka isolado, Even Pacing, F9/F10 e FOV 1ª pessoa.",
-                isVodkaRdna ? "v1.4.0-rdna" : "v0.7.0",
+                isVodkaRdna ? "v1.4.0-rdna" : "v0.7.3",
                 isVodkaRdna ? "AMD Radeon RDNA" : "NVIDIA / AMD",
                 _vodkaExe,
                 false));
@@ -518,7 +518,7 @@ namespace MenyooInstantLauncher
             {
                 new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.1 (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
-                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.5.0 Menu" }, { "shortName", "VISE v0.5.0" }, { "description", "Menu VISE + Natives + Luau + VFS + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
+                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.6.0 Menu" }, { "shortName", "VISE v0.6.0" }, { "description", "Menu VISE + Natives + Luau + VFS + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
                 new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_NONE }, { "name", "Nenhum Mod Menu" }, { "shortName", "Jogo Limpo" }, { "description", "Todos os mod menus desativados (mantém apenas jogo e MediaRadio)." }, { "shortcut", "Mod Menu OFF" } }
             };
@@ -1705,7 +1705,7 @@ namespace MenyooInstantLauncher
             if (amdWave32)
             {
                 psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
-                psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
+                // Leave LARP_FSR_VERSION unset so LarpCity / VODKA auto-selects FSR 4.1.2 on supported AMD RDNA 3/4 drivers (fallback FSR 3.1.6).
             }
             if (isVodka)
             {
@@ -1872,8 +1872,8 @@ namespace MenyooInstantLauncher
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
-                // Sync matching VISE v0.5.0 ABI 1.2 core, profiles & plugins so vise-vfs.asi never fails with abi_mismatch
-                foreach (string vf in new[] { "vise_core.dll", "xinput1_4.dll" })
+                // Sync matching VISE v0.6.0 core, proxy, ViceHook compat, profiles & plugins
+                foreach (string vf in new[] { "vise_core.dll", "xinput1_4.dll", "ViceHook.dll" })
                 {
                     string srcF = Path.Combine(viseSrc, vf);
                     if (File.Exists(srcF))
@@ -2105,7 +2105,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("larp-amd (Radeon)", "LarpAmd/larp-amd", "amd-4.7.2"),
                 Tuple.Create("Darner", "DarnerApp/Darner", "v2026.12.12.03"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.0"),
-                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.5.0"),
+                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.6.0"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
                 Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.3.0")
             };
@@ -2138,15 +2138,15 @@ namespace MenyooInstantLauncher
                 items.Add(new Dictionary<string, object>
                 {
                     { "name", "VODKA Emulator" },
-                    { "localVersion", "v0.7.0" },
+                    { "localVersion", "v0.7.3" },
                     { "remoteVersion", vTag },
-                    { "upToDate", vok && string.Equals(vTag, "v0.7.0", StringComparison.OrdinalIgnoreCase) },
+                    { "upToDate", vok && string.Equals(vTag, "v0.7.3", StringComparison.OrdinalIgnoreCase) },
                     { "error", vok ? "" : "Indisponível" }
                 });
             }
             catch (Exception ex)
             {
-                items.Add(new Dictionary<string, object> { { "name", "VODKA Emulator" }, { "localVersion", "v0.7.0" }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
+                items.Add(new Dictionary<string, object> { { "name", "VODKA Emulator" }, { "localVersion", "v0.7.3" }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
             }
 
             return items;

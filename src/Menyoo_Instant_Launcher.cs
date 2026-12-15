@@ -1147,11 +1147,11 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner v2026.12.12 / VODKA v0.7.0 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.3 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 | {0} | FSR 4", console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA-RDNA v1.4.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 ({0}) | {1} | FSR 3", GpuArch, console);
+                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA-RDNA v1.4.0 ({0}) | {1} | FSR 4/3.1 Auto", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -1412,7 +1412,7 @@ namespace MenyooInstantLauncher
             });
             header.Controls.Add(new Label
             {
-                Text = "LarpCity v1.3.1 • larp-amd 4.7.2 • VODKA v0.7.0 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.5.0",
+                Text = "LarpCity v1.3.1 • larp-amd 4.7.2 • VODKA v0.7.3 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.6.0",
                 Font = new Font("Segoe UI", 8.1f),
                 ForeColor = Color.FromArgb(182, 224, 234),
                 BackColor = Color.Transparent,
@@ -1595,7 +1595,7 @@ namespace MenyooInstantLauncher
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
                 "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
                 "larp-amd v4.7.2 (AMD Radeon Dedicado + HDR10)",
-                "VODKA v0.7.0 (NVIDIA DLSS/FG + Radeon Exp. + F9/F10 + FOV)",
+                "VODKA v0.7.3 / VODKA-RDNA v1.4.0 (NVIDIA DLSS/FG + AMD RDNA + F9/F10 + FOV)",
                 "Outro Emulador (Personalizado)..."
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
@@ -1684,7 +1684,7 @@ namespace MenyooInstantLauncher
             };
             _chkAmdWave32 = new CheckBox
             {
-                Text = "AMD Wave32 + FSR 3.1 (RDNA 2/3)",
+                Text = "AMD Wave32 (RDNA 2/3 — FSR 4/3.1 Auto)",
                 Location = new Point(222, 90),
                 Size = new Size(268, 22),
                 ForeColor = TextPrimary,
@@ -1888,8 +1888,8 @@ namespace MenyooInstantLauncher
             {
                 "Apenas Menyoo DX12 v4.1.2 (SDK v5 c/ MarketEmpire v3.1)",
                 "Apenas Kerosene v0.10.1-alpha (via ViceHook 0.3.2)",
-                "Apenas VISE v0.5.0 Menu (Natives + Luau + VFS + Compat)",
-                "Menyoo v4.1.2 + VISE v0.5.0 Scripts/VFS (Sem Menu VISE)",
+                "Apenas VISE v0.6.0 Menu (Natives + Luau + VFS + Compat)",
+                "Menyoo v4.1.2 + VISE v0.6.0 Scripts/VFS (Sem Menu VISE)",
                 "Nenhum Mod Menu (Jogo Limpo / So MediaRadio)"
             });
             _cmbModMenu.SelectedIndexChanged += (s, e) => UpdateModMenuUi();
@@ -4129,7 +4129,7 @@ namespace MenyooInstantLauncher
                 if (_chkAmdWave32.Checked)
                 {
                     psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
-                    psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
+                    // Deixar LARP_FSR_VERSION livre para LarpCity/VODKA escolher FSR 4.1.2 automaticamente (fallback FSR 3.1.6)
                 }
                 if (isVodka)
                 {

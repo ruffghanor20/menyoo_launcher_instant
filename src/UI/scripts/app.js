@@ -461,7 +461,7 @@
           '<div style="display:flex;flex-direction:column;gap:10px">' +
             renderSwitchHtml('swSkipIntro', 'Pular Intro (-skipToIIS)', 'Entrada imediata no título sem vídeos iniciais.', !!cfg.skipIntro) +
             (isAmd || st.showAllIncompatible
-              ? renderSwitchHtml('swAmdWave32', 'AMD Wave32 + FSR 3.1', 'Força Wave32 para estabilidade e cores corretas em AMD RDNA 2/3.', !!cfg.amdWave32)
+              ? renderSwitchHtml('swAmdWave32', 'AMD Wave32 (FSR 4/3.1 Auto)', 'Força Wave32 em AMD RDNA 2/3 e deixa o emulador selecionar FSR 4.1.2 automaticamente (fallback FSR 3.1.6).', !!cfg.amdWave32)
               : '') +
             (isNextena || st.showAllIncompatible
               ? '<div class="field"><label class="field-label" for="emuVrs">VRS Hardware (Nextena)</label>' +
@@ -744,7 +744,7 @@
           '<div class="pill-row">' +
             '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.1</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
-            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.5.0</span>' +
+            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.6.0</span>' +
             '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.3.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
           '</div>' +
