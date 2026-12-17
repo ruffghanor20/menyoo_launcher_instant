@@ -2403,6 +2403,8 @@ namespace MenyooInstantLauncher
                 {
                     try { File.Copy(srcViseIni, dstViseIni, false); } catch { }
                 }
+                EnsureViseOverlayEnabled(dstViseIni);
+                SyncVisePhoneAppScripts(viseSrc, runtimeDir);
                 string srcProfiles = Path.Combine(viseSrc, "profiles");
                 if (Directory.Exists(srcProfiles))
                 {
@@ -2453,6 +2455,62 @@ namespace MenyooInstantLauncher
 
             // PandaMart v6 phone shopping mod (automatic save backup + standalone ViceHook.dll conflict guard in /mods)
             SyncPandaMartToRuntime(runtimeDir, isLarp, GetBool(_config, "pandaMart", false), null);
+        }
+
+        public static void EnsureViseOverlayEnabled(string viseIniPath)
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(viseIniPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string txt = File.Exists(viseIniPath)
+                    ? File.ReadAllText(viseIniPath, Encoding.UTF8)
+                    : "[vise]\r\ntick_hz = 60\r\nlog_level = info\r\nenable_luau_watch = true\r\n";
+
+                if (Regex.IsMatch(txt, @"(?im)^\s*enable_overlay\s*="))
+                {
+                    txt = Regex.Replace(txt, @"(?im)^(\s*enable_overlay\s*=\s*).*$", "${1}true");
+                }
+                else
+                {
+                    txt = txt.TrimEnd() + "\r\nenable_overlay = true\r\n";
+                }
+                AtomicWriteText(viseIniPath, txt);
+            }
+            catch { }
+        }
+
+        public static void SyncVisePhoneAppScripts(string viseSrcDir, string runtimeDir)
+        {
+            if (string.IsNullOrEmpty(viseSrcDir) || string.IsNullOrEmpty(runtimeDir)) return;
+            try
+            {
+                string srcScripts = Path.Combine(viseSrcDir, "scripts");
+                string dstScripts = Path.Combine(runtimeDir, "scripts");
+                Directory.CreateDirectory(dstScripts);
+
+                // Sync VISE standard Luau libraries (phone_app.luau, game_ui.luau, vise_helpers.luau, etc.)
+                string srcLib = Path.Combine(srcScripts, "lib");
+                if (Directory.Exists(srcLib))
+                {
+                    CopyDirectoryPreserveExisting(srcLib, Path.Combine(dstScripts, "lib"), true);
+                }
+
+                // Sync MarketEmpire in-game phone app script
+                string srcPhoneLua = Path.Combine(srcScripts, "market_empire_phone.luau");
+                if (File.Exists(srcPhoneLua))
+                {
+                    File.Copy(srcPhoneLua, Path.Combine(dstScripts, "market_empire_phone.luau"), true);
+                }
+
+                // Sync MarketEmpire phone app PNG icon
+                string srcAssets = Path.Combine(srcScripts, "assets");
+                if (Directory.Exists(srcAssets))
+                {
+                    CopyDirectoryPreserveExisting(srcAssets, Path.Combine(dstScripts, "assets"), true);
+                }
+            }
+            catch { }
         }
 
         private static void ToggleFileState(string activePath, string disabledPath, bool enable)

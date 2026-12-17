@@ -64,6 +64,11 @@ try {
     Add-ZipDir (Join-Path $uiRepoDir "styles") "bin/ui/styles" @()
     Add-ZipDir (Join-Path $uiRepoDir "scripts") "bin/ui/scripts" @()
 
+    # Always embed fresh MarketEmpire in-game VISE phone app script & PNG icon
+    $viseRepoDir = Join-Path $repoRoot "src\VISE"
+    Add-ZipFile (Join-Path $viseRepoDir "market_empire_phone.luau") "bin/vise/scripts/market_empire_phone.luau"
+    Add-ZipFile (Join-Path $viseRepoDir "assets\market_empire_icon.png") "bin/vise/scripts/assets/market_empire_icon.png"
+
     # Helper to include minimal native DLL dependencies beside each isolated runtime EXE
     $sharedBin = Join-Path $SourceRoot "bin"
     function Add-RuntimeDeps([string]$rtPrefix, [string]$extraDir, [bool]$needSdl3) {

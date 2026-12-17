@@ -464,6 +464,27 @@ namespace MenyooInstantLauncher
                 check("PandaMart.SyncWithoutViceHookConflictAndRollback",
                     pmEnabledOk && pmDisabledOk,
                     "enabledOk=" + pmEnabledOk + " disabledOk=" + pmDisabledOk);
+
+                // 13. VISE Phone App sync (enable_overlay = true + market_empire_phone.luau + icon PNG)
+                string vSrc = Path.Combine(tempRoot, "vise_src");
+                Directory.CreateDirectory(Path.Combine(vSrc, "scripts", "lib"));
+                Directory.CreateDirectory(Path.Combine(vSrc, "scripts", "assets"));
+                File.WriteAllText(Path.Combine(vSrc, "scripts", "lib", "phone_app.luau"), "-- lib");
+                File.WriteAllText(Path.Combine(vSrc, "scripts", "market_empire_phone.luau"), "-- app");
+                File.WriteAllBytes(Path.Combine(vSrc, "scripts", "assets", "market_empire_icon.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+                string vDst = Path.Combine(tempRoot, "vise_rt");
+                Directory.CreateDirectory(vDst);
+                string vIni = Path.Combine(vDst, "vise.ini");
+                File.WriteAllText(vIni, "[vise]\r\ntick_hz = 60\r\nenable_overlay = false\r\n");
+                LauncherService.EnsureViseOverlayEnabled(vIni);
+                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst);
+                string vIniAfter = File.ReadAllText(vIni);
+                bool visePhoneOk =
+                    vIniAfter.Contains("enable_overlay = true") &&
+                    File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "assets", "market_empire_icon.png")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "lib", "phone_app.luau"));
+                check("VISE.PhoneAppSyncAndOverlayEnabled", visePhoneOk, "ini=" + vIniAfter.Replace("\r\n", "; "));
             }
             catch (Exception ex)
             {

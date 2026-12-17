@@ -824,7 +824,7 @@
     $('btnModMarket').onclick = function () { launchSuiteApp('market'); };
     $('btnModRadio').onclick = function () { launchSuiteApp('radio'); };
     $('btnModIcons').onclick = function () { launchSuiteApp('icons'); };
-    wireSwitch('swPandaMart', function (v) {
+    bindSwitch('swPandaMart', function (v) {
       st.config.pandaMart = v;
       renderChrome();
     });
