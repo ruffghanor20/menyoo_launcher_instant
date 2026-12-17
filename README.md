@@ -1,6 +1,6 @@
-# Menyoo Instant Launcher v2.4 — Suite Leonida (All-in-One NVIDIA & AMD + Gráficos F10 + Auto-Update)
+# Menyoo Instant Launcher v2.5 — Vice Neon 2.0 (All-in-One NVIDIA & AMD + WebView2 + Auto-Update)
 
-Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável único auto-extraível)** com **interface moderna em abas**, **editor completo de gráficos avançados (`settings.ini` / F10)**, **seletor único de Mod Menu sem sobreposição**, todos os 5 emuladores DX12 + DLSS/FSR integrados e **atualizador automático vinculado ao GitHub Releases**.
+Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável único auto-extraível)** com a nova interface **Vice Neon 2.0** em **WebView2** (com fallback automático para a UI clássica WinForms via `--legacy-ui`), **sidebar recolhível em 6 seções**, **janela redimensionável**, **editor de gráficos F10 com estimativa VRAM/FPS**, **perfis nomeados**, **gerenciador visual de saves**, **limpeza seletiva de caches (`cache\` / `cache_vodka\`)** e **atualizador automático 1-clique com validação PE + SHA-256**.
 
 > **Download pronto para uso (NVIDIA e AMD — arquivo único):** baixe **`Menyoo_Instant_Launcher.exe`** na aba **[Releases](https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest)**, coloque em uma pasta vazia e execute! Na primeira abertura ele extrai automaticamente os emuladores (`Darner`, `Nextena`, `LarpCity`, `larp-amd`, `VODKA`), DLLs **DLSS / FSR / D3D12** e Mod Menus (**Menyoo v4.1.2**, **VISE v0.5.0**, **Kerosene**, **Controller Icons v0.8.11**, **hdr-larp v1.3.0**, **MediaRadio**), preservando saves e configurações existentes.
 
@@ -53,6 +53,12 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 # Verificar última release publicada no GitHub sem abrir a janela
 .\Menyoo_Instant_Launcher.exe --check-update
+
+# Abrir explicitamente a interface clássica WinForms de fallback
+.\Menyoo_Instant_Launcher.exe --legacy-ui
+
+# Executar suíte automatizada de testes, segurança, screenshots e benchmarks
+.\tests\Run-LauncherTests.ps1
 ```
 
 ---

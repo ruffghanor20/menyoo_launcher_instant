@@ -1,8 +1,11 @@
 ﻿param(
     [string]$SourceRoot = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher",
     [string]$LarpCityDir = "C:\Users\Ismael Reichert\Downloads\Larp\bin",
-    [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.2\bin",
+    [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.3\bin",
     [string]$VodkaDir = "C:\Users\Ismael Reichert\Downloads\Vodka",
+    [string]$VodkaRdnaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-RDNA-1.4.0\extracted",
+    [string]$BogdyDir = "C:\Users\Ismael Reichert\Downloads\VIctory-Bogdy-2.5.0",
+    [string]$KelvaroqDir = "C:\Users\Ismael Reichert\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native",
     [string]$Out = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher\Menyoo_Instant_Launcher.exe"
 )
 
@@ -21,7 +24,7 @@ try {
     & (Join-Path $repoRoot "build.ps1") -Out $leanExe
     if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar lean.exe" }
 
-    Write-Host "[2/4] Empacotando runtimes (Darner, Nextena, LarpCity, larp-amd, VODKA), DLSS/FSR e Mod Menus..." -ForegroundColor Cyan
+    Write-Host "[2/4] Empacotando runtimes (Darner, Nextena, LarpCity, VIctory-Bogdy, Kelvaroq, larp-amd, VODKA), DLSS/FSR e Mod Menus..." -ForegroundColor Cyan
     $zip = [System.IO.Compression.ZipFile]::Open($payloadZip, [System.IO.Compression.ZipArchiveMode]::Create)
     $added = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -50,10 +53,16 @@ try {
     }
 
     # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves or user INI)
-    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\")
-    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @()
-    Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @()
+    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\")
+    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @("stream\", "stream_disabled\", "g\", "common\", "platform\", "update\")
+    Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @("ttpf-studio\", "texconv\")
     Add-ZipDir (Join-Path $SourceRoot "MediaRadio") "MediaRadio" @()
+
+    # Always embed fresh Vice Neon 2.0 UI assets directly from repo src\UI\
+    $uiRepoDir = Join-Path $repoRoot "src\UI"
+    Add-ZipFile (Join-Path $uiRepoDir "index.html") "bin/ui/index.html"
+    Add-ZipDir (Join-Path $uiRepoDir "styles") "bin/ui/styles" @()
+    Add-ZipDir (Join-Path $uiRepoDir "scripts") "bin/ui/scripts" @()
 
     # Helper to include minimal native DLL dependencies beside each isolated runtime EXE
     $sharedBin = Join-Path $SourceRoot "bin"
@@ -80,18 +89,45 @@ try {
         Add-RuntimeDeps "bin/runtimes/larpcity" $LarpCityDir $false
     }
 
-    # Embedded larp-amd v4.7.2
+    # Embedded larp-amd v4.7.3 (fallback to 4.7.2 if 4.7.3 absent)
+    if (-not (Test-Path (Join-Path $LarpAmdDir "larp.exe"))) {
+        $fallbackLa = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.2\bin"
+        if (Test-Path (Join-Path $fallbackLa "larp.exe")) { $LarpAmdDir = $fallbackLa }
+    }
     if (Test-Path (Join-Path $LarpAmdDir "larp.exe")) {
         Add-ZipFile (Join-Path $LarpAmdDir "larp.exe") "bin/runtimes/larp-amd/larp.exe"
         Add-ZipDir (Join-Path $LarpAmdDir "shader-replace") "bin/runtimes/larp-amd/shader-replace" @()
         Add-RuntimeDeps "bin/runtimes/larp-amd" $LarpAmdDir $true
     }
 
-    # Embedded VODKA v0.7.0
+    # Embedded VODKA v0.7.5 (NVIDIA / General)
     if (Test-Path (Join-Path $VodkaDir "vodka.exe")) {
         Add-ZipFile (Join-Path $VodkaDir "vodka.exe") "bin/runtimes/vodka/vodka.exe"
         Add-ZipDir (Join-Path $VodkaDir "shader-replace") "bin/runtimes/vodka/shader-replace" @()
         Add-RuntimeDeps "bin/runtimes/vodka" $VodkaDir $true
+    }
+
+    # Embedded VODKA-RDNA v1.4.0 (AMD Radeon RX 6000/7000/9000 — black object/hang fixes + safe Fast-FP)
+    if (Test-Path (Join-Path $VodkaRdnaDir "vodka.exe")) {
+        Add-ZipFile (Join-Path $VodkaRdnaDir "vodka.exe") "bin/runtimes/vodka-rdna/vodka.exe"
+        Add-ZipDir (Join-Path $VodkaRdnaDir "shader-replace") "bin/runtimes/vodka-rdna/shader-replace" @()
+        Add-RuntimeDeps "bin/runtimes/vodka-rdna" $VodkaRdnaDir $true
+    }
+
+    # Embedded VIctory-Bogdy v2.5.0 (Top #1 93.2% compatibility — AMD/NVIDIA)
+    if (Test-Path (Join-Path $BogdyDir "victory-amd.exe")) {
+        Add-ZipFile (Join-Path $BogdyDir "victory-amd.exe") "bin/runtimes/victory-bogdy/victory-amd.exe"
+        Add-ZipDir (Join-Path $BogdyDir "shader-replace") "bin/runtimes/victory-bogdy/shader-replace" @()
+        Add-ZipDir (Join-Path $BogdyDir "shader-replace-amd") "bin/runtimes/victory-bogdy/shader-replace-amd" @()
+        Add-RuntimeDeps "bin/runtimes/victory-bogdy" $BogdyDir $true
+    }
+
+    # Embedded Kelvaroq v0.3.1-test.46 (GPL-3.0 Rust engine — AMD/NVIDIA/Arc)
+    if (Test-Path (Join-Path $KelvaroqDir "kelvaroq-engine.exe")) {
+        Add-ZipFile (Join-Path $KelvaroqDir "kelvaroq-engine.exe") "bin/runtimes/kelvaroq/kelvaroq-engine.exe"
+        Add-ZipDir (Join-Path $KelvaroqDir "shader-replace") "bin/runtimes/kelvaroq/shader-replace" @()
+        Add-ZipDir (Join-Path $KelvaroqDir "manifest") "bin/runtimes/kelvaroq/manifest" @()
+        Add-RuntimeDeps "bin/runtimes/kelvaroq" $KelvaroqDir $true
     }
 
     $entryCount = $added.Count
