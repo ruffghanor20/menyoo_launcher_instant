@@ -26,6 +26,7 @@ namespace MenyooInstantLauncher
             "graphics.openIni",
             "mods.load",
             "mods.save",
+            "mods.installPandaMart",
             "suite.launch",
             "saves.list",
             "saves.import",
@@ -346,8 +347,11 @@ namespace MenyooInstantLauncher
                     return new Dictionary<string, object>
                     {
                         { "config", _svc.UpdateConfig(LauncherService.GetDict(payload, "config")) },
-                        { "runtimes", _svc.GetRuntimeCards() }
+                        { "runtimes", _svc.GetRuntimeCards() },
+                        { "suite", _svc.GetSuiteStatus() }
                     };
+                case "mods.installPandaMart":
+                    return _svc.InstallPandaMartV6();
                 case "config.auto":
                     return new Dictionary<string, object> { { "config", _svc.ApplyAutoConfig() } };
                 case "graphics.load":

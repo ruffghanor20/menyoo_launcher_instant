@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.4";
+        public const string AppVersion = "2.5.5";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -427,6 +427,43 @@ namespace MenyooInstantLauncher
                     r11a.Contains("\"ok\":true") && pngOk && ddsOk && r11b.Contains("\"ok\":true") && movedDisabled &&
                     r11c.Contains("\"UNAUTHORIZED\"") && r11d.Contains("\"ok\":true") && deletedOk,
                     "png=" + pngOk + " dds=" + ddsOk + " moved=" + movedDisabled + " r11c=" + r11c + " del=" + deletedOk);
+
+                // 12. PandaMart v6 sync: automatic save backup + standalone ViceHook.dll conflict guard in /mods + clean rollback
+                string pmSrc = Path.Combine(tempRoot, "pm_src");
+                Directory.CreateDirectory(Path.Combine(pmSrc, "catalog", "buildings"));
+                File.WriteAllText(Path.Combine(pmSrc, "phonemod-v6.dll"), "MZ_FAKE_PM6");
+                File.WriteAllText(Path.Combine(pmSrc, "pandamart.ini"), "[general]\r\nversion=6\r\n");
+                File.WriteAllText(Path.Combine(pmSrc, "catalog", "buildings", "key.png"), "PNG");
+
+                string pmRtRoot = Path.Combine(tempRoot, "fake_larp");
+                string pmRtBin = Path.Combine(pmRtRoot, "bin");
+                string pmRtMods = Path.Combine(pmRtRoot, "mods");
+                Directory.CreateDirectory(pmRtBin);
+                Directory.CreateDirectory(pmRtMods);
+                File.WriteAllText(Path.Combine(pmRtMods, "ViceHook.dll"), "STANDALONE_VH");
+                File.WriteAllText(Path.Combine(pmRtMods, "phonemod-v5.dll"), "OLD_PM5");
+
+                svc.SyncPandaMartToRuntime(pmRtBin, true, true, pmSrc);
+                bool pmEnabledOk =
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v5.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v5.dll.disabled")) &&
+                    File.Exists(Path.Combine(pmRtMods, "pandamart.ini")) &&
+                    File.Exists(Path.Combine(pmRtMods, "catalog", "buildings", "key.png")) &&
+                    Directory.GetDirectories(Path.Combine(tempRoot, "data", "7952987A"), "saves_backup_pandamart_*").Length >= 1;
+
+                svc.SyncPandaMartToRuntime(pmRtBin, true, false, pmSrc);
+                bool pmDisabledOk =
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll.disabled")) &&
+                    File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled"));
+
+                check("PandaMart.SyncWithoutViceHookConflictAndRollback",
+                    pmEnabledOk && pmDisabledOk,
+                    "enabledOk=" + pmEnabledOk + " disabledOk=" + pmDisabledOk);
             }
             catch (Exception ex)
             {

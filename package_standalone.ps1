@@ -54,7 +54,7 @@ try {
 
     # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves or user INI)
     Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\")
-    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @("stream\", "stream_disabled\", "g\", "common\", "platform\", "update\")
+    Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @("stream\", "stream_disabled\", "pandamart\", "catalog\", "g\", "common\", "platform\", "update\")
     Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @("ttpf-studio\", "texconv\")
     Add-ZipDir (Join-Path $SourceRoot "MediaRadio") "MediaRadio" @()
 

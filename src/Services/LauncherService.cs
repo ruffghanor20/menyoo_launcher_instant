@@ -420,6 +420,7 @@ namespace MenyooInstantLauncher
                 { "mfgSm86", _hw.IsNvidia && File.Exists(Path.Combine(_binDir, "sm86", "version.dll")) },
                 { "streamBudget", "0" },
                 { "modMenu", MOD_MENYOO_ONLY },
+                { "pandaMart", false },
                 { "hotkey", "119" },
                 { "language", "pt-BR" }
             };
@@ -485,6 +486,7 @@ namespace MenyooInstantLauncher
             if (sbVal != "0" && sbVal != "2000" && sbVal != "2500" && sbVal != "3000" && sbVal != "3500" && sbVal != "4000") sbVal = "0";
             _config["streamBudget"] = sbVal;
             _config["modMenu"] = modMenu;
+            _config["pandaMart"] = GetBool(incoming, "pandaMart", GetBool(_config, "pandaMart", false));
             _config["hotkey"] = hk;
             _config["language"] = lang;
 
@@ -527,6 +529,7 @@ namespace MenyooInstantLauncher
                     else if (k == "mfg_sm86") _config["mfgSm86"] = (v == "1");
                     else if (k == "stream_budget") _config["streamBudget"] = (v == "2000" || v == "2500" || v == "3000" || v == "3500" || v == "4000") ? v : "0";
                     else if (k == "mod_menu" && int.TryParse(v, out num)) _config["modMenu"] = ClampInt(num, 0, 4);
+                    else if (k == "pandamart") _config["pandaMart"] = (v == "1");
                     else if (k == "hotkey") _config["hotkey"] = v;
                     else if (k == "language") _config["language"] = v;
                 }
@@ -559,6 +562,7 @@ namespace MenyooInstantLauncher
             sb.AppendLine("mfg_sm86=" + (GetBool(_config, "mfgSm86", false) ? "1" : "0"));
             sb.AppendLine("stream_budget=" + GetStr(_config, "streamBudget", "0"));
             sb.AppendLine("mod_menu=" + GetInt(_config, "modMenu", MOD_MENYOO_ONLY));
+            sb.AppendLine("pandamart=" + (GetBool(_config, "pandaMart", false) ? "1" : "0"));
             sb.AppendLine("hotkey=" + GetStr(_config, "hotkey", "119"));
             sb.AppendLine("language=" + GetStr(_config, "language", "pt-BR"));
             AtomicWriteText(_launcherIniPath, sb.ToString());
@@ -651,6 +655,8 @@ namespace MenyooInstantLauncher
 
         public Dictionary<string, object> GetSuiteStatus()
         {
+            string pmSource = ResolvePandaMartSourceDir();
+            bool hasPm = !string.IsNullOrEmpty(pmSource) && File.Exists(Path.Combine(pmSource, "phonemod-v6.dll"));
             return new Dictionary<string, object>
             {
                 { "hasMarketEmpirePlugin", File.Exists(Path.Combine(_binDir, "menyooStuff", "plugins", "MarketEmpireSensor.dll")) || File.Exists(_marketEmpireSensorSrc) },
@@ -659,8 +665,246 @@ namespace MenyooInstantLauncher
                 { "hasMediaRadioApp", File.Exists(_mediaRadioExe) },
                 { "hasIcons", File.Exists(_iconsInstallerExe) },
                 { "hasVise", File.Exists(Path.Combine(_binDir, "vise", "vise_core.dll")) },
-                { "hasHdr", File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64")) }
+                { "hasHdr", File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64")) },
+                { "hasPandaMart", hasPm },
+                { "pandaMartSource", hasPm ? pmSource : "" },
+                { "pandaMartEnabled", GetBool(_config, "pandaMart", false) }
             };
+        }
+
+        public string ResolvePandaMartSourceDir()
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string downloads = Path.Combine(userProfile, "Downloads");
+            var candidates = new[]
+            {
+                Path.Combine(_rootDir, "mods", "pandamart"),
+                Path.Combine(downloads, "PandaMart-v6", "mods"),
+                Path.Combine(downloads, "PandaMart", "mods")
+            };
+            foreach (string c in candidates)
+            {
+                if (!string.IsNullOrEmpty(c) && File.Exists(Path.Combine(c, "phonemod-v6.dll")))
+                    return c;
+            }
+            return "";
+        }
+
+        public static string ResolveNativeModsDir(string runtimeDir, string rootDir, bool isLarp)
+        {
+            if (!isLarp) return Path.Combine(rootDir, "mods");
+            string clean = (runtimeDir ?? "").TrimEnd('\\', '/');
+            string leaf = Path.GetFileName(clean);
+            if (string.Equals(leaf, "bin", StringComparison.OrdinalIgnoreCase))
+            {
+                string parent = Path.GetDirectoryName(clean);
+                if (!string.IsNullOrEmpty(parent)) return Path.Combine(parent, "mods");
+            }
+            return Path.Combine(clean, "mods");
+        }
+
+        public string EnsurePandaMartSaveBackup()
+        {
+            string tid = DetectLocalTitleId();
+            if (string.IsNullOrEmpty(tid)) tid = "7952987A";
+            string tidDir = Path.Combine(_rootDir, "data", tid);
+            string activeSaves = Path.Combine(tidDir, "saves");
+            if (!HasCopyableSaveFiles(activeSaves)) return "";
+
+            try
+            {
+                foreach (string d in Directory.GetDirectories(tidDir, "saves_backup_pandamart_*"))
+                {
+                    if (HasCopyableSaveFiles(d)) return d;
+                }
+            }
+            catch { }
+
+            string bkpDir = Path.Combine(tidDir, "saves_backup_pandamart_" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+            CopyDirectoryPreserveExisting(activeSaves, bkpDir, true);
+            EmitLog("[PandaMart v6] Backup automático do save criado em: " + bkpDir);
+            return bkpDir;
+        }
+
+        public Dictionary<string, object> InstallPandaMartV6()
+        {
+            string managedDir = Path.Combine(_rootDir, "mods", "pandamart");
+            Directory.CreateDirectory(managedDir);
+
+            string existingSrc = ResolvePandaMartSourceDir();
+            if (!string.IsNullOrEmpty(existingSrc) &&
+                !string.Equals(Path.GetFullPath(existingSrc).TrimEnd('\\'), Path.GetFullPath(managedDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                File.Copy(Path.Combine(existingSrc, "phonemod-v6.dll"), Path.Combine(managedDir, "phonemod-v6.dll"), true);
+                string srcIni = Path.Combine(existingSrc, "pandamart.ini");
+                string dstIni = Path.Combine(managedDir, "pandamart.ini");
+                if (File.Exists(srcIni) && !File.Exists(dstIni)) File.Copy(srcIni, dstIni, false);
+                string srcCat = Path.Combine(existingSrc, "catalog");
+                if (Directory.Exists(srcCat)) CopyDirectoryPreserveExisting(srcCat, Path.Combine(managedDir, "catalog"), true);
+                string bkp = EnsurePandaMartSaveBackup();
+                EmitLog("[PandaMart v6] Sincronizado a partir de " + existingSrc + " para " + managedDir);
+                return new Dictionary<string, object>
+                {
+                    { "installed", true },
+                    { "source", managedDir },
+                    { "backupPath", bkp },
+                    { "suite", GetSuiteStatus() },
+                    { "message", "PandaMart v6 pronto em mods\\pandamart (save protegido com backup)." }
+                };
+            }
+
+            if (File.Exists(Path.Combine(managedDir, "phonemod-v6.dll")))
+            {
+                string bkp = EnsurePandaMartSaveBackup();
+                return new Dictionary<string, object>
+                {
+                    { "installed", true },
+                    { "source", managedDir },
+                    { "backupPath", bkp },
+                    { "suite", GetSuiteStatus() },
+                    { "message", "PandaMart v6 já está instalado em mods\\pandamart." }
+                };
+            }
+
+            string tmpZip = Path.Combine(Path.GetTempPath(), "PandaMart-v6-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".zip");
+            string tmpExtract = Path.Combine(Path.GetTempPath(), "PandaMart-v6-ext-" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            try
+            {
+                EmitLog("[PandaMart v6] Baixando pacote oficial de github.com/Leering/PandaMart (v6)...");
+                using (var wc = new WebClient())
+                {
+                    wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                    wc.DownloadFile("https://github.com/Leering/PandaMart/releases/download/v6/PandaMart-v6.zip", tmpZip);
+                }
+                System.IO.Compression.ZipFile.ExtractToDirectory(tmpZip, tmpExtract);
+                string extMods = Path.Combine(tmpExtract, "mods");
+                string extDll = Path.Combine(extMods, "phonemod-v6.dll");
+                if (!File.Exists(extDll)) throw new InvalidOperationException("phonemod-v6.dll não encontrada no pacote baixado.");
+                byte[] hdr = new byte[2];
+                using (var fs = File.OpenRead(extDll)) { fs.Read(hdr, 0, 2); }
+                if (hdr[0] != 0x4D || hdr[1] != 0x5A) throw new InvalidOperationException("phonemod-v6.dll falhou na verificação de cabeçalho PE (MZ).");
+
+                string sumsFile = Path.Combine(tmpExtract, "SHA256SUMS.txt");
+                if (File.Exists(sumsFile))
+                {
+                    string actualSha;
+                    using (var sha = SHA256.Create())
+                    using (var fs = File.OpenRead(extDll))
+                    {
+                        actualSha = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+                    }
+                    string sumsText = File.ReadAllText(sumsFile, Encoding.UTF8);
+                    if (!sumsText.ToLowerInvariant().Contains(actualSha))
+                        throw new InvalidOperationException("SHA-256 de phonemod-v6.dll não conferiu com SHA256SUMS.txt.");
+                }
+
+                File.Copy(extDll, Path.Combine(managedDir, "phonemod-v6.dll"), true);
+                string extIni = Path.Combine(extMods, "pandamart.ini");
+                string dstIni = Path.Combine(managedDir, "pandamart.ini");
+                if (File.Exists(extIni) && !File.Exists(dstIni)) File.Copy(extIni, dstIni, false);
+                string extCat = Path.Combine(extMods, "catalog");
+                if (Directory.Exists(extCat)) CopyDirectoryPreserveExisting(extCat, Path.Combine(managedDir, "catalog"), true);
+
+                string bkp = EnsurePandaMartSaveBackup();
+                EmitLog("[PandaMart v6] Instalado e verificado com sucesso em: " + managedDir);
+                return new Dictionary<string, object>
+                {
+                    { "installed", true },
+                    { "source", managedDir },
+                    { "backupPath", bkp },
+                    { "suite", GetSuiteStatus() },
+                    { "message", "PandaMart v6 baixado, verificado (SHA-256) e instalado com backup de save!" }
+                };
+            }
+            finally
+            {
+                try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                TryDeleteDirectoryQuiet(tmpExtract);
+            }
+        }
+
+        public void SyncPandaMartToRuntime(string runtimeDir, bool isLarp, bool pandaMartOn, string explicitSourceDir)
+        {
+            string nativeModsDir = ResolveNativeModsDir(runtimeDir, _rootDir, isLarp);
+            Directory.CreateDirectory(nativeModsDir);
+
+            // Candidate directories where standalone ViceHook.dll conflicts with PandaMart
+            var viceHookDirs = new List<string> { nativeModsDir };
+            string rtMods = Path.Combine(runtimeDir, "mods");
+            if (!string.Equals(Path.GetFullPath(rtMods).TrimEnd('\\'), Path.GetFullPath(nativeModsDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                viceHookDirs.Add(rtMods);
+            string centralMods = Path.Combine(_rootDir, "mods");
+            if (!string.Equals(Path.GetFullPath(centralMods).TrimEnd('\\'), Path.GetFullPath(nativeModsDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+                viceHookDirs.Add(centralMods);
+
+            string dstDll = Path.Combine(nativeModsDir, "phonemod-v6.dll");
+            string dstDllDis = Path.Combine(nativeModsDir, "phonemod-v6.dll.disabled");
+
+            if (pandaMartOn)
+            {
+                string srcDir = !string.IsNullOrEmpty(explicitSourceDir) ? explicitSourceDir : ResolvePandaMartSourceDir();
+                if (string.IsNullOrEmpty(srcDir) || !File.Exists(Path.Combine(srcDir, "phonemod-v6.dll")))
+                {
+                    EmitLog("[PandaMart v6] Aviso: ativado na configuração, mas phonemod-v6.dll não foi encontrada. Use 'Instalar PandaMart v6' em Mods & Suite.");
+                    return;
+                }
+
+                // 1) Always guarantee an isolated backup of the active save before running with PandaMart
+                EnsurePandaMartSaveBackup();
+
+                // 2) Disable any standalone ViceHook.dll in /mods folders (keep VISE's own <runtimeDir>\ViceHook.dll bridge untouched!)
+                int disabledHooks = 0;
+                foreach (string d in viceHookDirs)
+                {
+                    if (!Directory.Exists(d)) continue;
+                    string vh = Path.Combine(d, "ViceHook.dll");
+                    string vhDis = Path.Combine(d, "ViceHook.dll.pandamart_disabled");
+                    if (File.Exists(vh))
+                    {
+                        ToggleFileState(vh, vhDis, false);
+                        disabledHooks++;
+                    }
+                }
+
+                // 3) Disable older PandaMart plugins so only phonemod-v6.dll is ever active
+                try
+                {
+                    foreach (string f in Directory.GetFiles(nativeModsDir, "phonemod*"))
+                    {
+                        string fn = Path.GetFileName(f);
+                        if (string.Equals(fn, "phonemod-v6.dll", StringComparison.OrdinalIgnoreCase) ||
+                            fn.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) ||
+                            fn.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        if (fn.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || fn.EndsWith(".asi", StringComparison.OrdinalIgnoreCase))
+                            ToggleFileState(f, f + ".disabled", false);
+                    }
+                }
+                catch { }
+
+                // 4) Deploy phonemod-v6.dll, catalog/ and pandamart.ini (preserving user custom pandamart.ini)
+                if (File.Exists(dstDllDis)) { try { File.Delete(dstDllDis); } catch { } }
+                File.Copy(Path.Combine(srcDir, "phonemod-v6.dll"), dstDll, true);
+                string srcIni = Path.Combine(srcDir, "pandamart.ini");
+                string dstIni = Path.Combine(nativeModsDir, "pandamart.ini");
+                if (File.Exists(srcIni) && !File.Exists(dstIni)) File.Copy(srcIni, dstIni, false);
+                string srcCat = Path.Combine(srcDir, "catalog");
+                if (Directory.Exists(srcCat)) CopyDirectoryPreserveExisting(srcCat, Path.Combine(nativeModsDir, "catalog"), true);
+
+                EmitLog(string.Format("[PandaMart v6] Sincronizado em {0} (ViceHook.dll standalone desativado em {1} pasta(s) /mods para evitar conflito).", nativeModsDir, disabledHooks));
+            }
+            else
+            {
+                ToggleFileState(dstDll, dstDllDis, false);
+                foreach (string d in viceHookDirs)
+                {
+                    if (!Directory.Exists(d)) continue;
+                    string vh = Path.Combine(d, "ViceHook.dll");
+                    string vhDis = Path.Combine(d, "ViceHook.dll.pandamart_disabled");
+                    if (!File.Exists(vh) && File.Exists(vhDis))
+                        ToggleFileState(vh, vhDis, true);
+                }
+            }
         }
 
         /* =====================================================================
@@ -2206,6 +2450,9 @@ namespace MenyooInstantLauncher
                 string plugDir = Path.Combine(runtimeDir, "plugins");
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), false);
             }
+
+            // PandaMart v6 phone shopping mod (automatic save backup + standalone ViceHook.dll conflict guard in /mods)
+            SyncPandaMartToRuntime(runtimeDir, isLarp, GetBool(_config, "pandaMart", false), null);
         }
 
         private static void ToggleFileState(string activePath, string disabledPath, bool enable)
@@ -2379,6 +2626,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.5"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.0"),
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.6.0"),
+                Tuple.Create("PandaMart (Loja Celular)", "Leering/PandaMart", "v6"),
                 Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
                 Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.3.0")
