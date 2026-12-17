@@ -883,8 +883,13 @@ namespace MenyooInstantLauncher
                 catch { }
 
                 // 4) Deploy phonemod-v6.dll, catalog/ and pandamart.ini (preserving user custom pandamart.ini)
+                // Prefer bundled story-bank patched phonemod-v6.dll when available (unless an explicit test sourceDir is given).
                 if (File.Exists(dstDllDis)) { try { File.Delete(dstDllDis); } catch { } }
-                File.Copy(Path.Combine(srcDir, "phonemod-v6.dll"), dstDll, true);
+                string bundledPatchedDll = Path.Combine(_binDir, "pandamart", "phonemod-v6.dll");
+                string dllToCopy = (string.IsNullOrEmpty(explicitSourceDir) && File.Exists(bundledPatchedDll))
+                    ? bundledPatchedDll
+                    : Path.Combine(srcDir, "phonemod-v6.dll");
+                File.Copy(dllToCopy, dstDll, true);
                 string srcIni = Path.Combine(srcDir, "pandamart.ini");
                 string dstIni = Path.Combine(nativeModsDir, "pandamart.ini");
                 if (File.Exists(srcIni) && !File.Exists(dstIni)) File.Copy(srcIni, dstIni, false);
@@ -2451,6 +2456,12 @@ namespace MenyooInstantLauncher
             {
                 string plugDir = Path.Combine(runtimeDir, "plugins");
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), false);
+                // If VISE core is already installed in this runtime (e.g. for VFS/scripts), keep MarketEmpire phone app & overlay synced
+                if (File.Exists(Path.Combine(runtimeDir, "vise_core.dll")))
+                {
+                    EnsureViseOverlayEnabled(Path.Combine(runtimeDir, "vise.ini"));
+                    SyncVisePhoneAppScripts(viseSrc, runtimeDir);
+                }
             }
 
             // PandaMart v6 phone shopping mod (automatic save backup + standalone ViceHook.dll conflict guard in /mods)
