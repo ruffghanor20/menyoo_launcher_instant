@@ -4,6 +4,8 @@
     [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.3\bin",
     [string]$VodkaDir = "C:\Users\Ismael Reichert\Downloads\Vodka",
     [string]$VodkaRdnaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-RDNA-1.4.0\extracted",
+    [string]$BogdyDir = "C:\Users\Ismael Reichert\Downloads\VIctory-Bogdy-2.5.0",
+    [string]$KelvaroqDir = "C:\Users\Ismael Reichert\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native",
     [string]$Out = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher\Menyoo_Instant_Launcher.exe"
 )
 
@@ -22,7 +24,7 @@ try {
     & (Join-Path $repoRoot "build.ps1") -Out $leanExe
     if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar lean.exe" }
 
-    Write-Host "[2/4] Empacotando runtimes (Darner, Nextena, LarpCity, larp-amd, VODKA), DLSS/FSR e Mod Menus..." -ForegroundColor Cyan
+    Write-Host "[2/4] Empacotando runtimes (Darner, Nextena, LarpCity, VIctory-Bogdy, Kelvaroq, larp-amd, VODKA), DLSS/FSR e Mod Menus..." -ForegroundColor Cyan
     $zip = [System.IO.Compression.ZipFile]::Open($payloadZip, [System.IO.Compression.ZipArchiveMode]::Create)
     $added = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -110,6 +112,22 @@ try {
         Add-ZipFile (Join-Path $VodkaRdnaDir "vodka.exe") "bin/runtimes/vodka-rdna/vodka.exe"
         Add-ZipDir (Join-Path $VodkaRdnaDir "shader-replace") "bin/runtimes/vodka-rdna/shader-replace" @()
         Add-RuntimeDeps "bin/runtimes/vodka-rdna" $VodkaRdnaDir $true
+    }
+
+    # Embedded VIctory-Bogdy v2.5.0 (Top #1 93.2% compatibility — AMD/NVIDIA)
+    if (Test-Path (Join-Path $BogdyDir "victory-amd.exe")) {
+        Add-ZipFile (Join-Path $BogdyDir "victory-amd.exe") "bin/runtimes/victory-bogdy/victory-amd.exe"
+        Add-ZipDir (Join-Path $BogdyDir "shader-replace") "bin/runtimes/victory-bogdy/shader-replace" @()
+        Add-ZipDir (Join-Path $BogdyDir "shader-replace-amd") "bin/runtimes/victory-bogdy/shader-replace-amd" @()
+        Add-RuntimeDeps "bin/runtimes/victory-bogdy" $BogdyDir $true
+    }
+
+    # Embedded Kelvaroq v0.3.1-test.46 (GPL-3.0 Rust engine — AMD/NVIDIA/Arc)
+    if (Test-Path (Join-Path $KelvaroqDir "kelvaroq-engine.exe")) {
+        Add-ZipFile (Join-Path $KelvaroqDir "kelvaroq-engine.exe") "bin/runtimes/kelvaroq/kelvaroq-engine.exe"
+        Add-ZipDir (Join-Path $KelvaroqDir "shader-replace") "bin/runtimes/kelvaroq/shader-replace" @()
+        Add-ZipDir (Join-Path $KelvaroqDir "manifest") "bin/runtimes/kelvaroq/manifest" @()
+        Add-RuntimeDeps "bin/runtimes/kelvaroq" $KelvaroqDir $true
     }
 
     $entryCount = $added.Count

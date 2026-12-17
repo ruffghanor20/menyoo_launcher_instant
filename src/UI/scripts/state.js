@@ -202,13 +202,13 @@
   function getActiveRuntimeKey() {
     if (!store.config) return 'auto';
     var idx = store.config.runtime;
-    var map = ['auto', 'nextena', 'darner', 'larpcity', 'larp-amd', 'vodka', 'custom'];
+    var map = ['auto', 'nextena', 'darner', 'larpcity', 'larp-amd', 'vodka', 'custom', 'victory-bogdy', 'kelvaroq'];
     return map[idx] || 'auto';
   }
 
   function isSettingsIniSupportedByRuntime() {
     var rt = getActiveRuntimeKey();
-    return rt === 'larpcity' || rt === 'larp-amd' || rt === 'vodka' || rt === 'custom';
+    return rt === 'larpcity' || rt === 'larp-amd' || rt === 'vodka' || rt === 'victory-bogdy' || rt === 'kelvaroq' || rt === 'custom';
   }
 
   function isGraphicsOptionVisible(item) {

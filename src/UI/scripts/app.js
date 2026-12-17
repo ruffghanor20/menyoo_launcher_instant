@@ -1189,7 +1189,24 @@
   function renderSaves() {
     var root = $('page-saves');
     var hw = st.hardware || {};
-    var caches = st.caches || { cache: { exists: false, bytes: 0, path: '' }, cacheVodka: { exists: false, bytes: 0, path: '' } };
+    var emptyCache = { exists: false, bytes: 0, path: '' };
+    var caches = st.caches || {};
+    var cLarpCity = caches.cache || emptyCache;
+    var cBogdy = caches.cacheBogdy || emptyCache;
+    var cKelvaroq = caches.cacheKelvaroq || emptyCache;
+    var cLarpAmd = caches.cacheLarpAmd || emptyCache;
+    var cNextena = caches.cacheNextena || emptyCache;
+    var cDarner = caches.cacheDarner || emptyCache;
+    var cVodka = caches.cacheVodka || emptyCache;
+    var cacheMap = {
+      cache: cLarpCity,
+      cache_bogdy: cBogdy,
+      cache_kelvaroq: cKelvaroq,
+      cache_larp_amd: cLarpAmd,
+      cache_nextena: cNextena,
+      cache_darner: cDarner,
+      cache_vodka: cVodka
+    };
 
     var saveRows = '';
     if (!st.saves.length) {
@@ -1219,7 +1236,13 @@
       }
     }
 
-    var totalBoth = (caches.cache.bytes || 0) + (caches.cacheVodka.bytes || 0);
+    var totalAll = (cLarpCity.bytes || 0) + (cBogdy.bytes || 0) + (cKelvaroq.bytes || 0) + (cLarpAmd.bytes || 0) + (cNextena.bytes || 0) + (cDarner.bytes || 0) + (cVodka.bytes || 0);
+    function resolveCacheSelection(sel) {
+      if (cacheMap[sel]) return { path: cacheMap[sel].path || '', bytes: cacheMap[sel].bytes || 0 };
+      var paths = [cLarpCity.path, cBogdy.path, cKelvaroq.path, cLarpAmd.path, cNextena.path, cDarner.path, cVodka.path].filter(Boolean);
+      return { path: paths.join('\n'), bytes: totalAll };
+    }
+    var selCacheInfo = resolveCacheSelection(st.selectedCacheTarget || 'cache');
 
     root.innerHTML =
       '<div class="page-head"><div><div class="page-eyebrow">Integridade &amp; Sistema</div>' +
@@ -1241,17 +1264,22 @@
 
         '<article class="card span-4">' +
           '<div class="card-head"><h2 class="card-title">' + I.get('trash') + ' Limpeza Seletiva de Cache</h2></div>' +
-          '<div class="field"><label class="field-label" for="cacheTargetSel">Diretório alvo</label>' +
+          '<div class="field"><label class="field-label" for="cacheTargetSel">Diretório isolado por emulador</label>' +
             '<select class="select" id="cacheTargetSel">' +
-              '<option value="cache"' + (st.selectedCacheTarget === 'cache' ? ' selected' : '') + '>cache\\ — Shaders gerais (' + formatBytes(caches.cache.bytes) + ')</option>' +
-              '<option value="cache_vodka"' + (st.selectedCacheTarget === 'cache_vodka' ? ' selected' : '') + '>cache_vodka\\ — Somente VODKA (' + formatBytes(caches.cacheVodka.bytes) + ')</option>' +
-              '<option value="both"' + (st.selectedCacheTarget === 'both' ? ' selected' : '') + '>Ambos os caches (' + formatBytes(totalBoth) + ')</option>' +
+              '<option value="cache"' + (st.selectedCacheTarget === 'cache' ? ' selected' : '') + '>cache\\ — LarpCity (' + formatBytes(cLarpCity.bytes) + ')</option>' +
+              '<option value="cache_bogdy"' + (st.selectedCacheTarget === 'cache_bogdy' ? ' selected' : '') + '>cache_bogdy\\ — VIctory-Bogdy (' + formatBytes(cBogdy.bytes) + ')</option>' +
+              '<option value="cache_kelvaroq"' + (st.selectedCacheTarget === 'cache_kelvaroq' ? ' selected' : '') + '>cache_kelvaroq\\ — Kelvaroq (' + formatBytes(cKelvaroq.bytes) + ')</option>' +
+              '<option value="cache_larp_amd"' + (st.selectedCacheTarget === 'cache_larp_amd' ? ' selected' : '') + '>cache_larp_amd\\ — larp-amd (' + formatBytes(cLarpAmd.bytes) + ')</option>' +
+              '<option value="cache_nextena"' + (st.selectedCacheTarget === 'cache_nextena' ? ' selected' : '') + '>cache_nextena\\ — Nextena (' + formatBytes(cNextena.bytes) + ')</option>' +
+              '<option value="cache_darner"' + (st.selectedCacheTarget === 'cache_darner' ? ' selected' : '') + '>cache_darner\\ — Darner (' + formatBytes(cDarner.bytes) + ')</option>' +
+              '<option value="cache_vodka"' + (st.selectedCacheTarget === 'cache_vodka' ? ' selected' : '') + '>cache_vodka\\ — VODKA (' + formatBytes(cVodka.bytes) + ')</option>' +
+              '<option value="all"' + (st.selectedCacheTarget === 'all' || st.selectedCacheTarget === 'both' ? ' selected' : '') + '>Todos os caches isolados (' + formatBytes(totalAll) + ')</option>' +
             '</select></div>' +
-          '<div class="small muted mono mt-8" style="word-break:break-all">' +
-            esc(st.selectedCacheTarget === 'cache' ? caches.cache.path : (st.selectedCacheTarget === 'cache_vodka' ? caches.cacheVodka.path : (caches.cache.path + ' + ' + caches.cacheVodka.path))) +
+          '<div class="small muted mono mt-8" style="word-break:break-all;white-space:pre-line">' +
+            esc(selCacheInfo.path) +
           '</div>' +
           '<button class="btn danger mt-12" style="width:100%" id="btnClearCacheConfirm" type="button">' + I.get('trash') + ' Limpar Cache Selecionado</button>' +
-          '<p class="small muted mt-8">Seus saves em <code>data\\</code> e configurações nunca são tocados.</p>' +
+          '<p class="small muted mt-8">Cada emulador usa seu próprio cache. Seus saves em <code>data\\</code> e configurações nunca são tocados.</p>' +
 
           '<hr style="border:0;border-top:1px solid var(--border-subtle);margin:14px 0">' +
           '<h3 class="card-title" style="font-size:13.5px;margin-bottom:10px">' + I.get('shield') + ' Ferramentas do Sistema</h3>' +
@@ -1343,9 +1371,10 @@
 
     $('cacheTargetSel').onchange = function () { st.selectedCacheTarget = this.value; renderSaves(); };
     $('btnClearCacheConfirm').onclick = function () {
-      var target = st.selectedCacheTarget;
-      var targetPath = target === 'cache' ? caches.cache.path : (target === 'cache_vodka' ? caches.cacheVodka.path : (caches.cache.path + '\n' + caches.cacheVodka.path));
-      var targetSize = target === 'cache' ? caches.cache.bytes : (target === 'cache_vodka' ? caches.cacheVodka.bytes : totalBoth);
+      var target = st.selectedCacheTarget || 'cache';
+      var info = resolveCacheSelection(target);
+      var targetPath = info.path;
+      var targetSize = info.bytes;
       showConfirm({
         title: 'Confirmar Limpeza de Cache',
         danger: true,

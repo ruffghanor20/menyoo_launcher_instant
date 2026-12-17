@@ -22,6 +22,8 @@ namespace MenyooInstantLauncher
         public const int RT_LARP_AMD = 4;
         public const int RT_VODKA = 5;
         public const int RT_CUSTOM = 6;
+        public const int RT_VICTORY_BOGDY = 7;
+        public const int RT_KELVAROQ = 8;
 
         public const int MOD_MENYOO_ONLY = 0;
         public const int MOD_KEROSENE_ONLY = 1;
@@ -59,6 +61,8 @@ namespace MenyooInstantLauncher
         private readonly string _larpCityExe;
         private readonly string _larpAmdExe;
         private readonly string _vodkaExe;
+        private readonly string _bogdyExe;
+        private readonly string _kelvaroqExe;
         private readonly string _menyooConfigPath;
         private readonly string _gameDirFile;
         private readonly string _launcherIniPath;
@@ -132,6 +136,14 @@ namespace MenyooInstantLauncher
                 Path.Combine(_binDir, "runtimes", "vodka-rdna", "vodka.exe"),
                 Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"),
                 _hw.IsAmd);
+            _bogdyExe = DetectBogdyExe(
+                downloads,
+                desktop,
+                Path.Combine(_binDir, "runtimes", "victory-bogdy", "victory-amd.exe"));
+            _kelvaroqExe = DetectKelvaroqExe(
+                downloads,
+                desktop,
+                Path.Combine(_binDir, "runtimes", "kelvaroq", "kelvaroq-engine.exe"));
 
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
@@ -199,6 +211,41 @@ namespace MenyooInstantLauncher
             return preferRdna && !string.IsNullOrEmpty(bundledRdnaFallback) ? bundledRdnaFallback : (!string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0]);
         }
 
+        private static string DetectBogdyExe(string downloadsDir, string desktopDir, string bundledFallback)
+        {
+            var candidates = new[]
+            {
+                Path.Combine(downloadsDir, "VIctory-Bogdy-2.5.0", "victory-amd.exe"),
+                Path.Combine(downloadsDir, "VIctory-Bogdy", "victory-amd.exe"),
+                Path.Combine(downloadsDir, "victory-bogdy", "victory-amd.exe"),
+                Path.Combine(desktopDir, "VIctory-Bogdy-2.5.0", "victory-amd.exe"),
+                Path.Combine(desktopDir, "VIctory-Bogdy", "victory-amd.exe"),
+                bundledFallback
+            };
+            foreach (string exe in candidates)
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+            }
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+        }
+
+        private static string DetectKelvaroqExe(string downloadsDir, string desktopDir, string bundledFallback)
+        {
+            var candidates = new[]
+            {
+                Path.Combine(downloadsDir, "Kelvaroq-0.3.1-test.46", "Kelvaroq", "native", "kelvaroq-engine.exe"),
+                Path.Combine(downloadsDir, "Kelvaroq-0.3.1-test.46", "native", "kelvaroq-engine.exe"),
+                Path.Combine(downloadsDir, "Kelvaroq", "native", "kelvaroq-engine.exe"),
+                Path.Combine(desktopDir, "Kelvaroq", "native", "kelvaroq-engine.exe"),
+                bundledFallback
+            };
+            foreach (string exe in candidates)
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+            }
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+        }
+
         private void EmitLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
@@ -243,14 +290,73 @@ namespace MenyooInstantLauncher
             };
         }
 
-        public Dictionary<string, object> InspectCachesQuick()
+        public static readonly string[] AllowedCacheFolders = new[]
         {
-            string c1 = Path.GetFullPath(Path.Combine(_rootDir, "cache"));
-            string c2 = Path.GetFullPath(Path.Combine(_rootDir, "cache_vodka"));
+            "cache",
+            "cache_bogdy",
+            "cache_kelvaroq",
+            "cache_larp_amd",
+            "cache_nextena",
+            "cache_darner",
+            "cache_vodka"
+        };
+
+        public static bool IsLarpAmdRuntimePath(string runtimeExe)
+        {
+            string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
+            return full.Contains("larp-amd") || full.Contains("larp_amd");
+        }
+
+        public static bool IsBogdyRuntimePath(string runtimeExe)
+        {
+            string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
+            string file = Path.GetFileName(full);
+            return file.Contains("victory-amd") || full.Contains("victory-bogdy") || full.Contains("bogdy");
+        }
+
+        public static bool IsKelvaroqRuntimePath(string runtimeExe)
+        {
+            string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
+            string file = Path.GetFileName(full);
+            return file.Contains("kelvaroq") || full.Contains("kelvaroq");
+        }
+
+        public static string ResolveRuntimeCacheFolderName(string runtimeExe)
+        {
+            string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
+            string file = Path.GetFileName(full);
+            if (IsBogdyRuntimePath(full)) return "cache_bogdy";
+            if (IsKelvaroqRuntimePath(full)) return "cache_kelvaroq";
+            if (file.Contains("vodka")) return "cache_vodka";
+            if (file.Contains("darner")) return "cache_darner";
+            if (file.Contains("nextena") || file.Contains("victory")) return "cache_nextena";
+            if (IsLarpAmdRuntimePath(full)) return "cache_larp_amd";
+            return "cache";
+        }
+
+        private static Dictionary<string, object> QuickCacheEntry(string fullPath)
+        {
             return new Dictionary<string, object>
             {
-                { "cache", new Dictionary<string, object> { { "path", c1 }, { "exists", Directory.Exists(c1) }, { "bytes", 0L }, { "fileCount", 0 }, { "scanned", false } } },
-                { "cacheVodka", new Dictionary<string, object> { { "path", c2 }, { "exists", Directory.Exists(c2) }, { "bytes", 0L }, { "fileCount", 0 }, { "scanned", false } } }
+                { "path", fullPath },
+                { "exists", Directory.Exists(fullPath) },
+                { "bytes", 0L },
+                { "fileCount", 0 },
+                { "scanned", false }
+            };
+        }
+
+        public Dictionary<string, object> InspectCachesQuick()
+        {
+            return new Dictionary<string, object>
+            {
+                { "cache", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache"))) },
+                { "cacheBogdy", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_bogdy"))) },
+                { "cacheKelvaroq", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_kelvaroq"))) },
+                { "cacheLarpAmd", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_larp_amd"))) },
+                { "cacheNextena", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_nextena"))) },
+                { "cacheDarner", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_darner"))) },
+                { "cacheVodka", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_vodka"))) }
             };
         }
 
@@ -348,7 +454,7 @@ namespace MenyooInstantLauncher
         {
             if (incoming == null) throw new ArgumentException("Configuração ausente.");
 
-            int rt = ClampInt(GetInt(incoming, "runtime", GetInt(_config, "runtime", RT_AUTO)), 0, 6);
+            int rt = ClampInt(GetInt(incoming, "runtime", GetInt(_config, "runtime", RT_AUTO)), 0, 8);
             string console = GetStr(incoming, "console", "series-s") == "series-x" ? "series-x" : "series-s";
             string display = GetStr(incoming, "display", "windowed") == "borderless" ? "borderless" : "windowed";
             string pso = GetStr(incoming, "psoBudget", "8");
@@ -407,7 +513,7 @@ namespace MenyooInstantLauncher
                     string k = rawLine.Substring(0, eq).Trim().ToLowerInvariant();
                     string v = rawLine.Substring(eq + 1).Trim();
                     int num;
-                    if (k == "runtime" && int.TryParse(v, out num)) _config["runtime"] = ClampInt(num, 0, 6);
+                    if (k == "runtime" && int.TryParse(v, out num)) _config["runtime"] = ClampInt(num, 0, 8);
                     else if (k == "title_exe" && !string.IsNullOrEmpty(v)) _config["titleExe"] = v;
                     else if (k == "custom_runtime") _config["customRuntime"] = v;
                     else if (k == "console") _config["console"] = (v == "series-x") ? "series-x" : "series-s";
@@ -485,10 +591,12 @@ namespace MenyooInstantLauncher
             var list = new List<Dictionary<string, object>>();
 
             list.Add(MakeRtCard(RT_AUTO, "Automático (GPU)", "Auto", "Seleciona Darner em NVIDIA RTX e Nextena em AMD/Intel.", "Dinâmico", "AMD / NVIDIA / Intel", autoPath, _hw.IsIntel || (!_hw.IsAmd && !_hw.IsNvidia)));
-            list.Add(MakeRtCard(RT_NEXTENA, "Nextena v1.2.0", "Nextena v1.2.0", "Zero-Preload, Fast LIFO Texture Streaming, No-Wait e VRS Hardware.", "v1.2.0", "AMD / NVIDIA", _nextenaExe, false));
-            list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense e Heap NV.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
-            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x e suporte completo a mods.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
-            list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.3", "larp-amd 4.7.3", "Build dedicada AMD Radeon (iceboerg00) com HDR10, Anti-Lag 2 e Compiler Guard.", "v4.7.3", "AMD Radeon", _larpAmdExe, false));
+            list.Add(MakeRtCard(RT_NEXTENA, "Nextena v1.2.0", "Nextena v1.2.0", "Zero-Preload, Fast LIFO Texture Streaming, No-Wait, VRS Hardware e cache_nextena isolado.", "v1.2.0", "AMD / NVIDIA", _nextenaExe, false));
+            list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense, Heap NV e cache_darner isolado.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
+            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x, mods completos e cache\\ dedicado.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
+            list.Add(MakeRtCard(RT_VICTORY_BOGDY, "VIctory-Bogdy v2.5.0", "VIctory-Bogdy 2.5", "Top #1 compatibilidade (93,2%), perfil oficial AMD/NV (BOGDY_*), FSR/XeSS FG, DualSense e cache_bogdy isolado.", "v2.5.0", "AMD / NVIDIA", _bogdyExe, false));
+            list.Add(MakeRtCard(RT_KELVAROQ, "Kelvaroq v0.3.1-test.46", "Kelvaroq 0.3.1", "Engine Rust moderna (GPL-3.0) com AMD FPS Fix automático (INDIRECT_GUARD=0), FSR/DLSS/XeSS e cache_kelvaroq isolado.", "0.3.1-test.46", "AMD / NVIDIA / Arc", _kelvaroqExe, false));
+            list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.3", "larp-amd 4.7.3", "Build dedicada AMD Radeon (iceboerg00) com cache_larp_amd isolado, wave_lanes nativo RDNA 3 e Anti-Lag 2.", "v4.7.3", "AMD Radeon", _larpAmdExe, false));
             bool isVodkaRdna = !string.IsNullOrEmpty(_vodkaExe) && _vodkaExe.ToLowerInvariant().Contains("rdna");
             list.Add(MakeRtCard(
                 RT_VODKA,
@@ -1380,12 +1488,15 @@ namespace MenyooInstantLauncher
            ===================================================================== */
         public Dictionary<string, object> InspectCaches()
         {
-            string c1 = Path.Combine(_rootDir, "cache");
-            string c2 = Path.Combine(_rootDir, "cache_vodka");
             return new Dictionary<string, object>
             {
-                { "cache", InspectSingleDir(c1) },
-                { "cacheVodka", InspectSingleDir(c2) }
+                { "cache", InspectSingleDir(Path.Combine(_rootDir, "cache")) },
+                { "cacheBogdy", InspectSingleDir(Path.Combine(_rootDir, "cache_bogdy")) },
+                { "cacheKelvaroq", InspectSingleDir(Path.Combine(_rootDir, "cache_kelvaroq")) },
+                { "cacheLarpAmd", InspectSingleDir(Path.Combine(_rootDir, "cache_larp_amd")) },
+                { "cacheNextena", InspectSingleDir(Path.Combine(_rootDir, "cache_nextena")) },
+                { "cacheDarner", InspectSingleDir(Path.Combine(_rootDir, "cache_darner")) },
+                { "cacheVodka", InspectSingleDir(Path.Combine(_rootDir, "cache_vodka")) }
             };
         }
 
@@ -1424,8 +1535,14 @@ namespace MenyooInstantLauncher
             string t = (target ?? "").Trim().ToLowerInvariant();
             var targets = new List<string>();
             if (t == "cache") targets.Add("cache");
+            else if (t == "cache_bogdy") targets.Add("cache_bogdy");
+            else if (t == "cache_kelvaroq") targets.Add("cache_kelvaroq");
+            else if (t == "cache_larp_amd") targets.Add("cache_larp_amd");
+            else if (t == "cache_nextena") targets.Add("cache_nextena");
+            else if (t == "cache_darner") targets.Add("cache_darner");
             else if (t == "cache_vodka") targets.Add("cache_vodka");
             else if (t == "both") { targets.Add("cache"); targets.Add("cache_vodka"); }
+            else if (t == "all") { targets.AddRange(AllowedCacheFolders); }
             else throw new UnauthorizedAccessException("Alvo de cache não autorizado: " + target);
 
             string canonicalRoot = Path.GetFullPath(_rootDir).TrimEnd('\\');
@@ -1633,13 +1750,14 @@ namespace MenyooInstantLauncher
 
         private void PopulateEnvironmentVariables(ProcessStartInfo psi, string runtimeExe, string runtimeDir, string gameDir, bool menyooOn)
         {
-            string cacheDir = Path.Combine(_rootDir, "cache");
-            bool isVodka = Path.GetFileName(runtimeExe).ToLowerInvariant().Contains("vodka");
-            if (isVodka)
-            {
-                cacheDir = Path.Combine(_rootDir, "cache_vodka");
-                Directory.CreateDirectory(cacheDir);
-            }
+            string cacheFolderName = ResolveRuntimeCacheFolderName(runtimeExe);
+            string cacheDir = Path.Combine(_rootDir, cacheFolderName);
+            Directory.CreateDirectory(cacheDir);
+            bool isVodka = string.Equals(cacheFolderName, "cache_vodka", StringComparison.OrdinalIgnoreCase);
+            bool isLarpAmd = string.Equals(cacheFolderName, "cache_larp_amd", StringComparison.OrdinalIgnoreCase);
+            bool isBogdy = string.Equals(cacheFolderName, "cache_bogdy", StringComparison.OrdinalIgnoreCase);
+            bool isKelvaroq = string.Equals(cacheFolderName, "cache_kelvaroq", StringComparison.OrdinalIgnoreCase);
+            EmitLog(string.Format("[Cache] Diretório isolado ativo para {0}: {1}", Path.GetFileName(runtimeExe), cacheDir));
             string dataDir = Path.Combine(_rootDir, "data");
             string rtFsrDir = Path.Combine(runtimeDir, "fsr");
             string rtDlssDir = Path.Combine(runtimeDir, "dlss");
@@ -1697,11 +1815,16 @@ namespace MenyooInstantLauncher
             psi.EnvironmentVariables["DARNER_HOME"] = _rootDir;
             psi.EnvironmentVariables["DARNER_GAME_DIR"] = gameDir;
             psi.EnvironmentVariables["DARNER_CACHE_DIR"] = cacheDir;
+            psi.EnvironmentVariables["DARNER_PIPELINE_CACHE_DIR"] = Path.Combine(cacheDir, "pipelines");
             psi.EnvironmentVariables["DARNER_DATA_DIR"] = dataDir;
+            if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["DARNER_FSR_PATH"] = fsrDir;
+            psi.EnvironmentVariables["DARNER_PIPELINE_WAIT_MS"] = psoBudget;
+            psi.EnvironmentVariables["DARNER_PIPELINE_WORKERS"] = workers;
 
             // LarpCity / larp-amd / VODKA
             psi.EnvironmentVariables["LARP_GAME_DIR"] = gameDir;
             psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
+            psi.EnvironmentVariables["LARP_PIPELINE_CACHE_DIR"] = Path.Combine(cacheDir, "pipelines");
             psi.EnvironmentVariables["LARP_DATA_DIR"] = dataDir;
             if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["LARP_FSR_PATH"] = fsrDir;
             if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["LARP_DLSS_PATH"] = dlssDir;
@@ -1738,7 +1861,16 @@ namespace MenyooInstantLauncher
             }
             if (amdWave32)
             {
-                psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                if (isLarpAmd && _hw.IsAmd && !_hw.IsAmdRdna4)
+                {
+                    // larp-amd 4.7+: wave_lanes=32 é recomendado apenas para RX 9000 (RDNA 4) com tela preta;
+                    // em RX 7000 (RDNA 3) manter wave width nativo evita blocos pretos/artefatos de shader.
+                    EmitLog("[larp-amd] Perfil RDNA 3 seguro: wave_lanes nativo mantido (Wave32 forçado desativado para evitar blocos pretos).");
+                }
+                else
+                {
+                    psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                }
                 // Leave LARP_FSR_VERSION unset so LarpCity / VODKA auto-selects FSR 4.1.2 on supported AMD RDNA 3/4 drivers (fallback FSR 3.1.6).
             }
             if (isVodka)
@@ -1755,6 +1887,110 @@ namespace MenyooInstantLauncher
                         psi.EnvironmentVariables["LARP_RESOLUTION"] = resVal.Trim();
                 }
                 catch { }
+            }
+
+            // VIctory-Bogdy v2.5.0 (official ENV_AMD.ps1 / BOGDY_* switches + isolated cache_bogdy)
+            if (isBogdy)
+            {
+                psi.EnvironmentVariables["BOGDY_GAME_DIR"] = gameDir;
+                psi.EnvironmentVariables["BOGDY_CACHE_DIR"] = cacheDir;
+                psi.EnvironmentVariables["BOGDY_DATA_DIR"] = dataDir;
+                if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["BOGDY_FSR_PATH"] = fsrDir;
+                if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["BOGDY_DLSS_PATH"] = dlssDir;
+                psi.EnvironmentVariables["BOGDY_DISPLAY_MODE"] = winMode;
+                psi.EnvironmentVariables["BOGDY_PROMPTS"] = "auto";
+                psi.EnvironmentVariables["BOGDY_PRELOAD_THREADS"] = "max";
+                psi.EnvironmentVariables["BOGDY_GAME_LANGUAGE"] = larpLang;
+                try
+                {
+                    var gfx = SettingsIniStore.Load(ResolveSettingsIniPath());
+                    string resVal;
+                    if (gfx.TryGetValue("resolution", out resVal) && !string.IsNullOrWhiteSpace(resVal) && !string.Equals(resVal, "default", StringComparison.OrdinalIgnoreCase))
+                        psi.EnvironmentVariables["BOGDY_RESOLUTION"] = resVal.Trim();
+                }
+                catch { }
+
+                if (_hw.IsAmd)
+                {
+                    psi.EnvironmentVariables["BOGDY_GPU_VENDOR"] = "AMD";
+                    psi.EnvironmentVariables["BOGDY_HOST_MAX_WAVE"] = "32";
+                    psi.EnvironmentVariables["BOGDY_DSTORAGE_STAGING_MB"] = "256";
+                    psi.EnvironmentVariables["BOGDY_DSTORAGE_PRIORITY"] = "above";
+                    psi.EnvironmentVariables["BOGDY_THIN_BOOST"] = "highest";
+                    psi.EnvironmentVariables["BOGDY_THIN_REWRITE_BOOST"] = "1";
+                    psi.EnvironmentVariables["BOGDY_DSTORAGE_YIELD_MS"] = "4";
+                    psi.EnvironmentVariables["BOGDY_FSR_FG_PROXY"] = "0";
+                    psi.EnvironmentVariables["BOGDY_OPT_VIEW_MIRROR"] = "1";
+                    psi.EnvironmentVariables["BOGDY_OPT_RELEASE_HELD"] = "1";
+                    psi.EnvironmentVariables["BOGDY_FEED_QUEUES"] = "1";
+                    psi.EnvironmentVariables["BOGDY_CORE_THREADS"] = "main";
+                    psi.EnvironmentVariables["BOGDY_COLD_SKIP"] = "1";
+                    psi.EnvironmentVariables["BOGDY_FSR_FG_PACING_TUNING"] = "1";
+                    psi.EnvironmentVariables["BOGDY_VRAM_TARGET_PCT"] = "88";
+                    if (_hw.CpuThreads <= 12) psi.EnvironmentVariables["BOGDY_SUBRENDER_WORKERS"] = "6";
+                    bool smallVram = _hw.VramGb > 0 && _hw.VramGb <= 8.5;
+                    if (!smallVram)
+                    {
+                        psi.EnvironmentVariables["BOGDY_KEPT_MIPS_MB"] = _hw.VramGb >= 15.0 ? "2048" : "1024";
+                        if (_hw.RamGb >= 15.5)
+                        {
+                            psi.EnvironmentVariables["BOGDY_KEEP_DRAWN_PIPELINES"] = "1";
+                            psi.EnvironmentVariables["BOGDY_PRELOAD_NO_DEPTH"] = "all";
+                        }
+                        if (_hw.RamGb >= 31.0)
+                        {
+                            psi.EnvironmentVariables["BOGDY_KEEP_QUAD"] = "all";
+                        }
+                    }
+                    else
+                    {
+                        psi.EnvironmentVariables["BOGDY_PIPELINE_FAMILY"] = "1";
+                        psi.EnvironmentVariables["BOGDY_PIPELINE_HOLD"] = "drawn";
+                    }
+                    EmitLog("[VIctory-Bogdy] Perfil AMD v2.5.0 aplicado (cache_bogdy + BOGDY_THIN_BOOST + VRAM target 88% + kept_mips=" + (smallVram ? "auto" : (_hw.VramGb >= 15.0 ? "2048MB" : "1024MB")) + ").");
+                }
+                else if (_hw.IsNvidia)
+                {
+                    psi.EnvironmentVariables["BOGDY_GPU_VENDOR"] = "NVIDIA";
+                    psi.EnvironmentVariables["BOGDY_DLSS_PRESET"] = "K";
+                    if (GetBool(_config, "mfgSm86", false)) psi.EnvironmentVariables["BOGDY_MFG_UNLOCKER"] = "1";
+                    EmitLog("[VIctory-Bogdy] Perfil NVIDIA v2.5.0 aplicado (cache_bogdy + DLSS Preset K).");
+                }
+            }
+
+            // Kelvaroq v0.3.1-test.46 (KELVAROQ_* switches + AMD FPS fix KELVAROQ_INDIRECT_GUARD=0 + isolated cache_kelvaroq)
+            if (isKelvaroq)
+            {
+                psi.EnvironmentVariables["KELVAROQ_GAME_DIR"] = gameDir;
+                psi.EnvironmentVariables["KELVAROQ_CACHE_DIR"] = cacheDir;
+                psi.EnvironmentVariables["KELVAROQ_DATA_DIR"] = dataDir;
+                if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["KELVAROQ_FSR_PATH"] = fsrDir;
+                if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["KELVAROQ_DLSS_PATH"] = dlssDir;
+                string rtXessDir = Path.Combine(runtimeDir, "xess");
+                if (Directory.Exists(rtXessDir)) psi.EnvironmentVariables["KELVAROQ_XESS_PATH"] = rtXessDir;
+                psi.EnvironmentVariables["KELVAROQ_VRAM_SPILL"] = "0";
+                psi.EnvironmentVariables["KELVAROQ_LANGUAGE"] = larpLang;
+                psi.EnvironmentVariables["KELVAROQ_PIPELINE_WORKERS"] = workers;
+                try
+                {
+                    var gfx = SettingsIniStore.Load(ResolveSettingsIniPath());
+                    string resVal;
+                    if (gfx.TryGetValue("resolution", out resVal) && !string.IsNullOrWhiteSpace(resVal) && !string.Equals(resVal, "default", StringComparison.OrdinalIgnoreCase))
+                        psi.EnvironmentVariables["KELVAROQ_RESOLUTION"] = resVal.Trim();
+                }
+                catch { }
+                if (_hw.IsAmd)
+                {
+                    // Official amd-fps-fix.bat for Kelvaroq 0.3.1-test.46 (matches main commit 233b89f)
+                    psi.EnvironmentVariables["KELVAROQ_INDIRECT_GUARD"] = "0";
+                    EmitLog("[Kelvaroq] AMD FPS Fix ativo automaticamente: KELVAROQ_INDIRECT_GUARD=0 + KELVAROQ_VRAM_SPILL=0 + cache_kelvaroq isolado.");
+                }
+                else if (_hw.IsNvidia)
+                {
+                    psi.EnvironmentVariables["KELVAROQ_DLSS_PRESET"] = "K";
+                    if (GetBool(_config, "mfgSm86", false)) psi.EnvironmentVariables["KELVAROQ_DLSS_FG_RTX2030"] = "1";
+                    EmitLog("[Kelvaroq] Perfil NVIDIA ativo: KELVAROQ_VRAM_SPILL=0 + DLSS Preset K + cache_kelvaroq isolado.");
+                }
             }
 
             // Menyoo DX12
@@ -1828,13 +2064,15 @@ namespace MenyooInstantLauncher
             if (idx == RT_LARPCITY) { isLarp = true; return _larpCityExe; }
             if (idx == RT_LARP_AMD) { isLarp = true; return _larpAmdExe; }
             if (idx == RT_VODKA) { isLarp = true; return _vodkaExe; }
+            if (idx == RT_VICTORY_BOGDY) { isLarp = true; return _bogdyExe; }
+            if (idx == RT_KELVAROQ) { isLarp = true; return _kelvaroqExe; }
             if (idx == RT_CUSTOM)
             {
                 string custom = GetStr(_config, "customRuntime", "").Trim().Trim('"');
                 string fn = Path.GetFileName(custom).ToLowerInvariant();
                 isDarner = fn.Contains("darner");
-                isNextena = fn.Contains("victory") || fn.Contains("nextena");
-                isLarp = fn.Contains("larp") || fn.Contains("vodka");
+                isNextena = (fn.Contains("victory") && !IsBogdyRuntimePath(custom)) || fn.Contains("nextena");
+                isLarp = fn.Contains("larp") || fn.Contains("vodka") || IsBogdyRuntimePath(custom) || IsKelvaroqRuntimePath(custom);
                 return custom;
             }
             bool pickDarner = (idx == RT_DARNER) || (idx == RT_AUTO && _hw.IsNvidia);
@@ -2136,6 +2374,7 @@ namespace MenyooInstantLauncher
             var targets = new[]
             {
                 Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
+                Tuple.Create("Kelvaroq (AMD/NV/Arc)", "fablinoo/kelvaroq", "v0.3.1-test.46"),
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.5"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.0"),

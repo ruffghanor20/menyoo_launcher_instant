@@ -117,6 +117,7 @@ try {
         "bin\webview2\Microsoft.Web.WebView2.WinForms.dll", "bin\webview2\WebView2Loader.dll",
         "bin\darner.exe", "bin\nextena_victory.exe", "bin\dlss\nvngx_dlss.dll",
         "bin\runtimes\larpcity\larp.exe", "bin\runtimes\larp-amd\larp.exe", "bin\runtimes\vodka\vodka.exe",
+        "bin\runtimes\victory-bogdy\victory-amd.exe", "bin\runtimes\kelvaroq\kelvaroq-engine.exe",
         "bin\.bundle_stamp"
     )
     $miss = @($must | Where-Object { -not (Test-Path (Join-Path $cleanDir $_)) })
