@@ -483,14 +483,19 @@ namespace MenyooInstantLauncher
                 string vIni = Path.Combine(vDst, "vise.ini");
                 File.WriteAllText(vIni, "[vise]\r\ntick_hz = 60\r\nenable_overlay = false\r\n");
                 LauncherService.EnsureViseOverlayEnabled(vIni);
-                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst);
+                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst, false);
                 string vIniAfter = File.ReadAllText(vIni);
-                bool visePhoneOk =
+                bool visePhoneFallbackOk =
                     vIniAfter.Contains("enable_overlay = true") &&
                     File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "assets", "market_empire_icon.png")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "lib", "phone_app.luau"));
-                check("VISE.PhoneAppSyncAndOverlayEnabled", visePhoneOk, "ini=" + vIniAfter.Replace("\r\n", "; "));
+                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst, true);
+                bool visePhone3dHandoffOk =
+                    !File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau.disabled"));
+                check("VISE.PhoneAppSyncAndOverlayEnabled", visePhoneFallbackOk && visePhone3dHandoffOk,
+                    "fallback=" + visePhoneFallbackOk + " handoff3d=" + visePhone3dHandoffOk);
             }
             catch (Exception ex)
             {

@@ -2017,6 +2017,10 @@ namespace MenyooInstantLauncher
                 string logsDir = Path.Combine(_rootDir, "logs");
                 Directory.CreateDirectory(logsDir);
                 string mode = GetStr(_config, "console", "series-s");
+                if (_hw.RamGb > 0 && _hw.RamGb <= 18.0 && string.Equals(mode, "series-x", StringComparison.OrdinalIgnoreCase))
+                {
+                    EmitLog("[Aviso RAM 16 GB] Xbox Series X consome 28+ GB de commit em ~45 min e pode causar crash 0xC0000005. Recomendado: trocar para Series S (1080p) em Emulador & Engine.");
+                }
                 string logPath = Path.Combine(logsDir, string.Format("instant-{0}-{1:yyyyMMdd-HHmmss}.log", mode, DateTime.Now));
                 _logWriter = new StreamWriter(logPath, false, Encoding.UTF8) { AutoFlush = true };
 
@@ -2185,11 +2189,11 @@ namespace MenyooInstantLauncher
             }
             if (amdWave32)
             {
-                if ((isLarpAmd || isLmb) && _hw.IsAmd && !_hw.IsAmdRdna4)
+                if (_hw.IsAmd && !_hw.IsAmdRdna4)
                 {
-                    // larp-amd 4.7+ / larp-more-better v0.6.3: wave_lanes=32 é recomendado apenas para RX 9000 (RDNA 4) com tela preta;
-                    // em RX 7000 (RDNA 3) manter wave width nativo evita blocos pretos/artefatos de shader.
-                    EmitLog(string.Format("[{0}] Perfil RDNA 3 seguro: wave_lanes nativo mantido (Wave32 forçado desativado para evitar blocos pretos).", isLmb ? "larp-more-better" : "larp-amd"));
+                    // Em GPUs AMD RDNA 2/3 (RX 6000/7000), wave_lanes=32 forçado é recomendado apenas para RX 9000 (RDNA 4) com tela preta;
+                    // manter wave width nativo evita blocos pretos, overhead de tradução e instabilidade em RDNA 3.
+                    EmitLog("[AMD RDNA 3] Perfil seguro: wave_lanes nativo mantido (Wave32 forçado reservado a RX 9000 / RDNA 4).");
                 }
                 else
                 {
@@ -2363,6 +2367,10 @@ namespace MenyooInstantLauncher
                     ? "Erro DXGI (-2005270523) em NVIDIA: aplique Heap NV em Saves & Manutenção."
                     : (_hw.TdrDelay < 10 ? "Timeout de GPU (-2005270523): aplique TDR 15s em Saves & Manutenção." : "Erro DXGI_ERROR_DEVICE_REMOVED (-2005270523). Verifique o log.");
             }
+            else if (code == -1073741819 && _hw.RamGb > 0 && _hw.RamGb <= 18.0 && string.Equals(GetStr(_config, "console", "series-s"), "series-x", StringComparison.OrdinalIgnoreCase))
+            {
+                hint = "Crash 0xC0000005 (exaustão de memória) no modo Xbox Series X com 16 GB de RAM: altere o perfil de console para Series S (1080p) em Emulador & Engine.";
+            }
             var susp = UiSuspendChanged;
             if (susp != null) susp(false);
             var h = GameExited;
@@ -2475,6 +2483,7 @@ namespace MenyooInstantLauncher
             Directory.CreateDirectory(modsDir);
             ToggleFileState(Path.Combine(modsDir, "Kerosene.asi"), Path.Combine(modsDir, "Kerosene.asi.disabled"), keroseneOn);
 
+            bool pandaMartOn = GetBool(_config, "pandaMart", false);
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
@@ -2494,7 +2503,7 @@ namespace MenyooInstantLauncher
                     try { File.Copy(srcViseIni, dstViseIni, false); } catch { }
                 }
                 EnsureViseOverlayEnabled(dstViseIni);
-                SyncVisePhoneAppScripts(viseSrc, runtimeDir);
+                SyncVisePhoneAppScripts(viseSrc, runtimeDir, pandaMartOn);
                 string srcProfiles = Path.Combine(viseSrc, "profiles");
                 if (Directory.Exists(srcProfiles))
                 {
@@ -2550,12 +2559,12 @@ namespace MenyooInstantLauncher
                 if (File.Exists(Path.Combine(runtimeDir, "vise_core.dll")))
                 {
                     EnsureViseOverlayEnabled(Path.Combine(runtimeDir, "vise.ini"));
-                    SyncVisePhoneAppScripts(viseSrc, runtimeDir);
+                    SyncVisePhoneAppScripts(viseSrc, runtimeDir, pandaMartOn);
                 }
             }
 
-            // PandaMart v6 phone shopping mod (automatic save backup + standalone ViceHook.dll conflict guard in /mods)
-            SyncPandaMartToRuntime(runtimeDir, isLarp, GetBool(_config, "pandaMart", false), null);
+            // PandaMart v6.5 phone shopping + native 3D Market app (automatic save backup + standalone ViceHook.dll conflict guard in /mods)
+            SyncPandaMartToRuntime(runtimeDir, isLarp, pandaMartOn, null);
         }
 
         public static void EnsureViseOverlayEnabled(string viseIniPath)
@@ -2583,6 +2592,11 @@ namespace MenyooInstantLauncher
 
         public static void SyncVisePhoneAppScripts(string viseSrcDir, string runtimeDir)
         {
+            SyncVisePhoneAppScripts(viseSrcDir, runtimeDir, false);
+        }
+
+        public static void SyncVisePhoneAppScripts(string viseSrcDir, string runtimeDir, bool disableFloatingMarketOverlay)
+        {
             if (string.IsNullOrEmpty(viseSrcDir) || string.IsNullOrEmpty(runtimeDir)) return;
             try
             {
@@ -2597,11 +2611,27 @@ namespace MenyooInstantLauncher
                     CopyDirectoryPreserveExisting(srcLib, Path.Combine(dstScripts, "lib"), true);
                 }
 
-                // Sync MarketEmpire in-game phone app script
-                string srcPhoneLua = Path.Combine(srcScripts, "market_empire_phone.luau");
-                if (File.Exists(srcPhoneLua))
+                // When PandaMart v6.5 is enabled, phonemod-v6.5.dll renders the native 3D "Market" (Bolsa Leonida)
+                // app directly INSIDE Jason/Lucia's 512x1024 phone screen. Disable the external VISE OS floating
+                // ImGui overlay script so the player never gets duplicate Market icons or an out-of-phone popup.
+                string dstPhoneLua = Path.Combine(dstScripts, "market_empire_phone.luau");
+                string dstPhoneLuaDis = Path.Combine(dstScripts, "market_empire_phone.luau.disabled");
+                if (disableFloatingMarketOverlay)
                 {
-                    File.Copy(srcPhoneLua, Path.Combine(dstScripts, "market_empire_phone.luau"), true);
+                    ToggleFileState(dstPhoneLua, dstPhoneLuaDis, false);
+                }
+                else
+                {
+                    string srcPhoneLua = Path.Combine(srcScripts, "market_empire_phone.luau");
+                    if (File.Exists(srcPhoneLua))
+                    {
+                        File.Copy(srcPhoneLua, dstPhoneLua, true);
+                        try { if (File.Exists(dstPhoneLuaDis)) File.Delete(dstPhoneLuaDis); } catch { }
+                    }
+                    else
+                    {
+                        ToggleFileState(dstPhoneLua, dstPhoneLuaDis, true);
+                    }
                 }
 
                 // Sync MarketEmpire phone app PNG icon
