@@ -761,10 +761,10 @@
           '<div class="pill-row">' +
             '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.1</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
-            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.6.0</span>' +
-            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.3.0</span>' +
+            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.8.0</span>' +
+            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.4.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
-            '<span class="pill ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + I.get(suite.hasPandaMart ? 'check' : 'alert') + ' PandaMart v6</span>' +
+            '<span class="pill ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + I.get(suite.hasPandaMart ? 'check' : 'alert') + ' PandaMart v6.5</span>' +
           '</div>' +
           '<div class="row mt-16">' +
             '<button class="btn" id="btnModMarket" type="button"' + (!suite.hasMarketEmpireApp ? ' disabled' : '') + '>' + I.get('chart') + ' Abrir MarketEmpire v3.1</button>' +
@@ -780,24 +780,24 @@
             '<div><b>Larp / VODKA:</b> <span class="mono">F10</span> Menu Gráfico · <span class="mono">F9</span> HUD FPS/VRAM</div>' +
             '<div><b>Kerosene / VISE:</b> <span class="mono">F4</span> · <span class="mono">RB+Esq</span> (Kerosene) / <span class="mono">L1+Dir</span> (VISE)</div>' +
             '<div><b>MarketEmpire v3.1:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas</div>' +
-            '<div><b>PandaMart v6 (Celular):</b> Abrir Celular → <span class="mono">A</span> no ícone PandaMart (ou <span class="mono">Y</span> sem VISE)</div>' +
+            '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
           '</div>' +
         '</article>' +
 
         '<article class="card span-12">' +
           '<div class="card-head">' +
-            '<div><h2 class="card-title">' + I.get('sparkles') + ' PandaMart v6 — Loja no Celular (Casas, Ilha Privada, Negócios &amp; Pets)</h2>' +
-            '<div class="small muted">Fonte oficial: <code>github.com/Leering/PandaMart</code> · Desativa automaticamente <code>ViceHook.dll</code> standalone em <code>mods\\</code> para evitar conflito de pacotes e mantém backup do save.</div></div>' +
+            '<div><h2 class="card-title">' + I.get('sparkles') + ' PandaMart v6.5 — Pandakea, PandaMed, Casas, Negócios &amp; Bolsa Leonida 3D</h2>' +
+            '<div class="small muted">Fonte oficial: <code>github.com/Leering/PandaMart</code> (v6.5) + patch Bolsa 3D e bancos Jason/Lucia até $1B · Desativa <code>ViceHook.dll</code> standalone em <code>mods\\</code> e mantém backup do save.</div></div>' +
             '<div class="row">' +
-              '<span class="pill small ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + (suite.hasPandaMart ? 'v6 Instalado' : 'Não instalado') + '</span>' +
+              '<span class="pill small ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + (suite.hasPandaMart ? 'v6.5 Instalado' : 'Não instalado') + '</span>' +
               '<span class="pill small info">' + I.get('shield') + ' Guard ViceHook.dll ON</span>' +
             '</div>' +
           '</div>' +
           '<div class="mt-12" style="display:flex;flex-direction:column;gap:12px">' +
-            renderSwitchHtml('swPandaMart', 'Ativar PandaMart v6 ao iniciar o jogo', 'Sincroniza phonemod-v6.dll + catálogo na pasta /mods do emulador, cria backup automático do save e remove/desativa ViceHook.dll standalone em /mods (mantendo a bridge do VISE se estiver ativa).', !!cfg.pandaMart) +
+            renderSwitchHtml('swPandaMart', 'Ativar PandaMart v6.5 + Bolsa 3D ao iniciar o jogo', 'Sincroniza phonemod-v6.5.dll (Pandakea 662 móveis + PandaMed + Bolsa Leonida 3D) + catálogo na pasta /mods do emulador, cria backup automático do save e desativa ViceHook.dll standalone.', !!cfg.pandaMart) +
             '<div class="row">' +
-              '<button class="btn primary sm" id="btnInstallPandaMart" type="button">' + I.get('download') + ' ' + (suite.hasPandaMart ? 'Sincronizar / Verificar PandaMart v6' : 'Baixar e Instalar PandaMart v6 (GitHub)') + '</button>' +
+              '<button class="btn primary sm" id="btnInstallPandaMart" type="button">' + I.get('download') + ' ' + (suite.hasPandaMart ? 'Sincronizar / Verificar PandaMart v6.5' : 'Baixar e Instalar PandaMart v6.5 (GitHub)') + '</button>' +
               '<button class="btn sm" id="btnPandaSaveBackup" type="button">' + I.get('shield') + ' Criar Backup do Save Agora</button>' +
               (suite.pandaMartSource ? '<span class="small muted mono" style="margin-left:auto">' + esc(suite.pandaMartSource) + '</span>' : '') +
             '</div>' +
@@ -831,11 +831,11 @@
     $('btnInstallPandaMart').onclick = function () {
       var btn = this;
       btn.disabled = true;
-      toast('Preparando / verificando PandaMart v6 (SHA-256 + backup de save)...', 'info');
+      toast('Preparando / verificando PandaMart v6.5 (SHA-256 + backup de save)...', 'info');
       B.call('mods.installPandaMart', {}, 180000).then(function (r) {
         btn.disabled = false;
         if (r && r.suite) st.suite = r.suite;
-        toast((r && r.message) ? r.message : 'PandaMart v6 pronto.', 'ok');
+        toast((r && r.message) ? r.message : 'PandaMart v6.5 pronto.', 'ok');
         renderMods();
       }).catch(function (e) {
         btn.disabled = false;
@@ -1240,6 +1240,7 @@
     var cLarpCity = caches.cache || emptyCache;
     var cBogdy = caches.cacheBogdy || emptyCache;
     var cKelvaroq = caches.cacheKelvaroq || emptyCache;
+    var cLmb = caches.cacheLmb || emptyCache;
     var cLarpAmd = caches.cacheLarpAmd || emptyCache;
     var cNextena = caches.cacheNextena || emptyCache;
     var cDarner = caches.cacheDarner || emptyCache;
@@ -1248,6 +1249,7 @@
       cache: cLarpCity,
       cache_bogdy: cBogdy,
       cache_kelvaroq: cKelvaroq,
+      cache_lmb: cLmb,
       cache_larp_amd: cLarpAmd,
       cache_nextena: cNextena,
       cache_darner: cDarner,
@@ -1282,10 +1284,10 @@
       }
     }
 
-    var totalAll = (cLarpCity.bytes || 0) + (cBogdy.bytes || 0) + (cKelvaroq.bytes || 0) + (cLarpAmd.bytes || 0) + (cNextena.bytes || 0) + (cDarner.bytes || 0) + (cVodka.bytes || 0);
+    var totalAll = (cLarpCity.bytes || 0) + (cBogdy.bytes || 0) + (cKelvaroq.bytes || 0) + (cLmb.bytes || 0) + (cLarpAmd.bytes || 0) + (cNextena.bytes || 0) + (cDarner.bytes || 0) + (cVodka.bytes || 0);
     function resolveCacheSelection(sel) {
       if (cacheMap[sel]) return { path: cacheMap[sel].path || '', bytes: cacheMap[sel].bytes || 0 };
-      var paths = [cLarpCity.path, cBogdy.path, cKelvaroq.path, cLarpAmd.path, cNextena.path, cDarner.path, cVodka.path].filter(Boolean);
+      var paths = [cLarpCity.path, cBogdy.path, cKelvaroq.path, cLmb.path, cLarpAmd.path, cNextena.path, cDarner.path, cVodka.path].filter(Boolean);
       return { path: paths.join('\n'), bytes: totalAll };
     }
     var selCacheInfo = resolveCacheSelection(st.selectedCacheTarget || 'cache');
@@ -1315,6 +1317,7 @@
               '<option value="cache"' + (st.selectedCacheTarget === 'cache' ? ' selected' : '') + '>cache\\ — LarpCity (' + formatBytes(cLarpCity.bytes) + ')</option>' +
               '<option value="cache_bogdy"' + (st.selectedCacheTarget === 'cache_bogdy' ? ' selected' : '') + '>cache_bogdy\\ — VIctory-Bogdy (' + formatBytes(cBogdy.bytes) + ')</option>' +
               '<option value="cache_kelvaroq"' + (st.selectedCacheTarget === 'cache_kelvaroq' ? ' selected' : '') + '>cache_kelvaroq\\ — Kelvaroq (' + formatBytes(cKelvaroq.bytes) + ')</option>' +
+              '<option value="cache_lmb"' + (st.selectedCacheTarget === 'cache_lmb' ? ' selected' : '') + '>cache_lmb\\ — larp-more-better (' + formatBytes(cLmb.bytes) + ')</option>' +
               '<option value="cache_larp_amd"' + (st.selectedCacheTarget === 'cache_larp_amd' ? ' selected' : '') + '>cache_larp_amd\\ — larp-amd (' + formatBytes(cLarpAmd.bytes) + ')</option>' +
               '<option value="cache_nextena"' + (st.selectedCacheTarget === 'cache_nextena' ? ' selected' : '') + '>cache_nextena\\ — Nextena (' + formatBytes(cNextena.bytes) + ')</option>' +
               '<option value="cache_darner"' + (st.selectedCacheTarget === 'cache_darner' ? ' selected' : '') + '>cache_darner\\ — Darner (' + formatBytes(cDarner.bytes) + ')</option>' +

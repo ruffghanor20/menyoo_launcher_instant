@@ -2,10 +2,11 @@
     [string]$SourceRoot = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher",
     [string]$LarpCityDir = "C:\Users\Ismael Reichert\Downloads\Larp\bin",
     [string]$LarpAmdDir = "C:\Users\Ismael Reichert\Downloads\larp-amd-fix-4.7.3\bin",
-    [string]$VodkaDir = "C:\Users\Ismael Reichert\Downloads\Vodka",
-    [string]$VodkaRdnaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-RDNA-1.4.0\extracted",
-    [string]$BogdyDir = "C:\Users\Ismael Reichert\Downloads\VIctory-Bogdy-2.5.0",
+    [string]$VodkaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-0.7.7\extracted",
+    [string]$VodkaRdnaDir = "C:\Users\Ismael Reichert\Downloads\Vodka-RDNA-1.4.1\extracted",
+    [string]$BogdyDir = "C:\Users\Ismael Reichert\Downloads\VIctory-Bogdy-2.6.0\extracted",
     [string]$KelvaroqDir = "C:\Users\Ismael Reichert\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native",
+    [string]$LmbDir = "C:\Users\Ismael Reichert\Downloads\larp-more-better-0.6.3\extracted\larp-more-better-v0.6.3-universal\bin",
     [string]$Out = "C:\Users\Ismael Reichert\Desktop\Menyoo_Instant_Launcher\Menyoo_Instant_Launcher.exe"
 )
 
@@ -52,8 +53,8 @@ try {
         }
     }
 
-    # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves or user INI)
-    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\")
+    # Core shared bin/, mods/, tools/, MediaRadio/ (clean — no backups, logs, caches, saves, heavy pandamart dll or user INI)
+    Add-ZipDir (Join-Path $SourceRoot "bin") "bin" @("button-icons-mod\backups", "menyooStuff\Screenshots", "runtimes\", "ui\", "pandamart\")
     Add-ZipDir (Join-Path $SourceRoot "mods") "mods" @("stream\", "stream_disabled\", "pandamart\", "catalog\", "g\", "common\", "platform\", "update\")
     Add-ZipDir (Join-Path $SourceRoot "tools") "tools" @("ttpf-studio\", "texconv\")
     Add-ZipDir (Join-Path $SourceRoot "MediaRadio") "MediaRadio" @()
@@ -119,7 +120,7 @@ try {
         Add-RuntimeDeps "bin/runtimes/vodka-rdna" $VodkaRdnaDir $true
     }
 
-    # Embedded VIctory-Bogdy v2.5.0 (Top #1 93.2% compatibility — AMD/NVIDIA)
+    # Embedded VIctory-Bogdy v2.6.0 (Top #1 AMD Radeon — fewer stutters, night window barrier, GPU hang safety net)
     if (Test-Path (Join-Path $BogdyDir "victory-amd.exe")) {
         Add-ZipFile (Join-Path $BogdyDir "victory-amd.exe") "bin/runtimes/victory-bogdy/victory-amd.exe"
         Add-ZipDir (Join-Path $BogdyDir "shader-replace") "bin/runtimes/victory-bogdy/shader-replace" @()
@@ -133,6 +134,13 @@ try {
         Add-ZipDir (Join-Path $KelvaroqDir "shader-replace") "bin/runtimes/kelvaroq/shader-replace" @()
         Add-ZipDir (Join-Path $KelvaroqDir "manifest") "bin/runtimes/kelvaroq/manifest" @()
         Add-RuntimeDeps "bin/runtimes/kelvaroq" $KelvaroqDir $true
+    }
+
+    # Embedded larp-more-better v0.6.3 (GPL-3.0 zero-shader-replace native RT/GI + hdr-larp v1.4.0 native 3-ABI)
+    if (Test-Path (Join-Path $LmbDir "larp.exe")) {
+        Add-ZipFile (Join-Path $LmbDir "larp.exe") "bin/runtimes/lmb/larp.exe"
+        Add-ZipFile (Join-Path $LmbDir "shader_tune_table.json") "bin/runtimes/lmb/shader_tune_table.json"
+        Add-RuntimeDeps "bin/runtimes/lmb" $LmbDir $true
     }
 
     $entryCount = $added.Count

@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.5";
+        public const string AppVersion = "2.5.6";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -356,6 +356,7 @@ namespace MenyooInstantLauncher
                 string c5 = Path.Combine(tempRoot, "cache_darner");
                 string c6 = Path.Combine(tempRoot, "cache_bogdy");
                 string c7 = Path.Combine(tempRoot, "cache_kelvaroq");
+                string c8 = Path.Combine(tempRoot, "cache_lmb");
                 Directory.CreateDirectory(c1);
                 Directory.CreateDirectory(c2);
                 Directory.CreateDirectory(c3);
@@ -363,6 +364,7 @@ namespace MenyooInstantLauncher
                 Directory.CreateDirectory(c5);
                 Directory.CreateDirectory(c6);
                 Directory.CreateDirectory(c7);
+                Directory.CreateDirectory(c8);
                 File.WriteAllText(Path.Combine(c1, "pso.bin"), "123");
                 File.WriteAllText(Path.Combine(c2, "vodka.bin"), "456");
                 File.WriteAllText(Path.Combine(c3, "larpamd.bin"), "789");
@@ -370,28 +372,32 @@ namespace MenyooInstantLauncher
                 File.WriteAllText(Path.Combine(c5, "darner.bin"), "def");
                 File.WriteAllText(Path.Combine(c6, "bogdy.bin"), "ghi");
                 File.WriteAllText(Path.Combine(c7, "kelvaroq.bin"), "jkl");
+                File.WriteAllText(Path.Combine(c8, "lmb.bin"), "mno");
                 bool mapOk =
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Larp\bin\larp.exe") == "cache" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-amd-fix-4.7.3\bin\larp.exe") == "cache_larp_amd" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\larp-amd\larp.exe") == "cache_larp_amd" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\nextena_victory.exe") == "cache_nextena" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\darner.exe") == "cache_darner" &&
-                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Vodka-RDNA-1.4.0\extracted\vodka.exe") == "cache_vodka" &&
-                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\VIctory-Bogdy-2.5.0\victory-amd.exe") == "cache_bogdy" &&
-                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native\kelvaroq-engine.exe") == "cache_kelvaroq";
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Vodka-RDNA-1.4.1\extracted\vodka.exe") == "cache_vodka" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\VIctory-Bogdy-2.6.0\extracted\victory-amd.exe") == "cache_bogdy" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native\kelvaroq-engine.exe") == "cache_kelvaroq" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-more-better-0.6.3\extracted\larp-more-better-v0.6.3-universal\bin\larp.exe") == "cache_lmb" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\lmb\larp.exe") == "cache_lmb";
                 string r8a = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8a\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"../data\"}}");
                 string r8b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8b\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
                 string r8c = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8c\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_larp_amd\"}}");
                 string r8d = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8d\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_bogdy\"}}");
                 string r8e = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8e\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_kelvaroq\"}}");
+                string r8f = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8f\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_lmb\"}}");
                 check("Cache.BlockTraversalAndPerEmulatorIsolation",
                     mapOk &&
                     r8a.Contains("\"UNAUTHORIZED\"") && r8b.Contains("\"ok\":true") && r8c.Contains("\"ok\":true") &&
-                    r8d.Contains("\"ok\":true") && r8e.Contains("\"ok\":true") &&
+                    r8d.Contains("\"ok\":true") && r8e.Contains("\"ok\":true") && r8f.Contains("\"ok\":true") &&
                     Directory.Exists(c1) && !Directory.Exists(c2) && !Directory.Exists(c3) &&
-                    !Directory.Exists(c6) && !Directory.Exists(c7) &&
+                    !Directory.Exists(c6) && !Directory.Exists(c7) && !Directory.Exists(c8) &&
                     Directory.Exists(c4) && Directory.Exists(c5) && Directory.Exists(activeSaveDir),
-                    "mapOk=" + mapOk + " | " + r8a + " | " + r8b + " | " + r8c + " | " + r8d + " | " + r8e);
+                    "mapOk=" + mapOk + " | " + r8a + " | " + r8b + " | " + r8c + " | " + r8d + " | " + r8e + " | " + r8f);
 
                 // 9. Junction / ReparsePoint guard on cache folder
                 string victimDir = Path.Combine(tempRoot, "protected_victim");
@@ -428,11 +434,11 @@ namespace MenyooInstantLauncher
                     r11c.Contains("\"UNAUTHORIZED\"") && r11d.Contains("\"ok\":true") && deletedOk,
                     "png=" + pngOk + " dds=" + ddsOk + " moved=" + movedDisabled + " r11c=" + r11c + " del=" + deletedOk);
 
-                // 12. PandaMart v6 sync: automatic save backup + standalone ViceHook.dll conflict guard in /mods + clean rollback
+                // 12. PandaMart v6.5 sync: automatic save backup + standalone ViceHook.dll conflict guard in /mods + clean rollback
                 string pmSrc = Path.Combine(tempRoot, "pm_src");
                 Directory.CreateDirectory(Path.Combine(pmSrc, "catalog", "buildings"));
-                File.WriteAllText(Path.Combine(pmSrc, "phonemod-v6.dll"), "MZ_FAKE_PM6");
-                File.WriteAllText(Path.Combine(pmSrc, "pandamart.ini"), "[general]\r\nversion=6\r\n");
+                File.WriteAllText(Path.Combine(pmSrc, "phonemod-v6.5.dll"), "MZ_FAKE_PM65");
+                File.WriteAllText(Path.Combine(pmSrc, "pandamart.ini"), "[general]\r\nversion=6.5\r\n");
                 File.WriteAllText(Path.Combine(pmSrc, "catalog", "buildings", "key.png"), "PNG");
 
                 string pmRtRoot = Path.Combine(tempRoot, "fake_larp");
@@ -441,23 +447,23 @@ namespace MenyooInstantLauncher
                 Directory.CreateDirectory(pmRtBin);
                 Directory.CreateDirectory(pmRtMods);
                 File.WriteAllText(Path.Combine(pmRtMods, "ViceHook.dll"), "STANDALONE_VH");
-                File.WriteAllText(Path.Combine(pmRtMods, "phonemod-v5.dll"), "OLD_PM5");
+                File.WriteAllText(Path.Combine(pmRtMods, "phonemod-v6.dll"), "OLD_PM6");
 
                 svc.SyncPandaMartToRuntime(pmRtBin, true, true, pmSrc);
                 bool pmEnabledOk =
-                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll")) &&
                     !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
                     File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled")) &&
-                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v5.dll")) &&
-                    File.Exists(Path.Combine(pmRtMods, "phonemod-v5.dll.disabled")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll.disabled")) &&
                     File.Exists(Path.Combine(pmRtMods, "pandamart.ini")) &&
                     File.Exists(Path.Combine(pmRtMods, "catalog", "buildings", "key.png")) &&
                     Directory.GetDirectories(Path.Combine(tempRoot, "data", "7952987A"), "saves_backup_pandamart_*").Length >= 1;
 
                 svc.SyncPandaMartToRuntime(pmRtBin, true, false, pmSrc);
                 bool pmDisabledOk =
-                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
-                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll.disabled")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll.disabled")) &&
                     File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
                     !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled"));
 
@@ -1237,11 +1243,11 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner v2026.12.12 / VODKA v0.7.5 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.7 / LMB v0.6.3 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.3 / VODKA-RDNA v1.4.0 | {0} | FSR 4", console);
+                return string.Format("LarpCity v1.3.1 / LMB v0.6.3 / VIctory-Bogdy v2.6.0 / VODKA-RDNA v1.4.1 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.3 / VODKA-RDNA v1.4.0 ({0}) | {1} | FSR 4/3.1 Auto", GpuArch, console);
+                return string.Format("LarpCity v1.3.1 / LMB v0.6.3 / VIctory-Bogdy v2.6.0 / VODKA-RDNA v1.4.1 ({0}) | {1} | FSR 4/3.1 Auto", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -1453,6 +1459,7 @@ namespace MenyooInstantLauncher
             var candidates = new List<string>();
             if (preferRdna)
             {
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.1", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.0", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA", "vodka.exe"));
                 candidates.Add(Path.Combine(desktopDir, "Vodka-RDNA", "vodka.exe"));
@@ -1530,7 +1537,7 @@ namespace MenyooInstantLauncher
             });
             header.Controls.Add(new Label
             {
-                Text = "LarpCity v1.3.1 • larp-amd 4.7.3 • VODKA v0.7.5 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.6.0",
+                Text = "LarpCity v1.3.1 • larp-more-better v0.6.3 • VIctory-Bogdy v2.6.0 • VODKA v0.7.7  |  Menyoo v4.1.2 + VISE v0.8.0",
                 Font = new Font("Segoe UI", 8.1f),
                 ForeColor = Color.FromArgb(182, 224, 234),
                 BackColor = Color.Transparent,
@@ -1713,9 +1720,9 @@ namespace MenyooInstantLauncher
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
                 "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
                 "larp-amd v4.7.3 (AMD Radeon Dedicado + HDR10)",
-                "VODKA v0.7.5 / VODKA-RDNA v1.4.0 (NVIDIA DLSS/FG + MFG sm86 + AMD RDNA + F9/F10)",
+                "VODKA v0.7.7 / VODKA-RDNA v1.4.1 (NVIDIA DLSS/FG + MFG sm86 + AMD RDNA + F9/F10)",
                 "Outro Emulador (Personalizado)...",
-                "VIctory-Bogdy v2.5.0 (Top #1 93,2% — AMD/NV + BOGDY_* + cache_bogdy)",
+                "VIctory-Bogdy v2.6.0 (AMD Night Barrier + BOGDY_* + cache_bogdy)",
                 "Kelvaroq v0.3.1-test.46 (Rust GPL-3.0 + AMD FPS Fix + cache_kelvaroq)"
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
@@ -2008,8 +2015,8 @@ namespace MenyooInstantLauncher
             {
                 "Apenas Menyoo DX12 v4.1.2 (SDK v5 c/ MarketEmpire v3.1)",
                 "Apenas Kerosene v0.10.1-alpha (via ViceHook 0.3.2)",
-                "Apenas VISE v0.6.0 Menu (Natives + Luau + VFS + Compat)",
-                "Menyoo v4.1.2 + VISE v0.6.0 Scripts/VFS (Sem Menu VISE)",
+                "Apenas VISE v0.8.0 Menu (Natives + Luau + VFS + Compat)",
+                "Menyoo v4.1.2 + VISE v0.8.0 Scripts/VFS (Sem Menu VISE)",
                 "Nenhum Mod Menu (Jogo Limpo / So MediaRadio)"
             });
             _cmbModMenu.SelectedIndexChanged += (s, e) => UpdateModMenuUi();
@@ -2900,8 +2907,8 @@ namespace MenyooInstantLauncher
             {
                 _txtCustomRuntime.Text = _bogdyExe;
                 _lblRtHint.Text = File.Exists(_bogdyExe)
-                    ? "VIctory-Bogdy v2.5.0 pronto (Top #1 93,2% — cache_bogdy isolado + perfil AMD/NV BOGDY_*)."
-                    : "VIctory-Bogdy nao encontrado em Downloads\\VIctory-Bogdy-2.5.0\\victory-amd.exe.";
+                    ? "VIctory-Bogdy v2.6.0 pronto (AMD Night Barrier + cache_bogdy isolado + perfil AMD/NV BOGDY_*)."
+                    : "VIctory-Bogdy nao encontrado em bin\\runtimes\\victory-bogdy\\victory-amd.exe.";
             }
             else if (idx == RT_KELVAROQ)
             {
@@ -2946,7 +2953,7 @@ namespace MenyooInstantLauncher
 
             string meTag = hasMePlugin ? "MarketEmpire v3.1 ✔" : "MarketEmpire (off)";
             string radioTag = hasRadioDll ? "MediaRadio ✔" : "MediaRadio (off)";
-            string extraTag = (hasVise ? "VISE 0.5.0 ✔" : "VISE (off)") + (hasHdr ? " • hdr-larp 1.3.0" : "");
+            string extraTag = (hasVise ? "VISE 0.8.0 ✔" : "VISE (off)") + (hasHdr ? " • hdr-larp 1.4.0" : "");
             _lblLeonidaMods.Text = string.Format("Leonida: {0} • {1}\nExtras: {2}", meTag, radioTag, extraTag);
         }
 
