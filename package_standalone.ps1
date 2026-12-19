@@ -106,14 +106,14 @@ try {
         Add-RuntimeDeps "bin/runtimes/larp-amd" $LarpAmdDir $true
     }
 
-    # Embedded VODKA v0.7.5 (NVIDIA / General)
+    # Embedded VODKA v0.7.7 (NVIDIA / General)
     if (Test-Path (Join-Path $VodkaDir "vodka.exe")) {
         Add-ZipFile (Join-Path $VodkaDir "vodka.exe") "bin/runtimes/vodka/vodka.exe"
         Add-ZipDir (Join-Path $VodkaDir "shader-replace") "bin/runtimes/vodka/shader-replace" @()
         Add-RuntimeDeps "bin/runtimes/vodka" $VodkaDir $true
     }
 
-    # Embedded VODKA-RDNA v1.4.0 (AMD Radeon RX 6000/7000/9000 — black object/hang fixes + safe Fast-FP)
+    # Embedded VODKA-RDNA v1.4.1 (AMD Radeon RX 6000/7000/9000 — black object/hang fixes + safe Fast-FP)
     if (Test-Path (Join-Path $VodkaRdnaDir "vodka.exe")) {
         Add-ZipFile (Join-Path $VodkaRdnaDir "vodka.exe") "bin/runtimes/vodka-rdna/vodka.exe"
         Add-ZipDir (Join-Path $VodkaRdnaDir "shader-replace") "bin/runtimes/vodka-rdna/shader-replace" @()

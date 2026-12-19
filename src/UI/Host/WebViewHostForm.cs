@@ -73,7 +73,11 @@ namespace MenyooInstantLauncher
 
             _svc.LogEmitted += line => _router.PushEvent("play.log", new Dictionary<string, object> { { "line", line } });
             _svc.GameExited += (code, hint) => _router.PushEvent("play.exited", new Dictionary<string, object> { { "exitCode", code }, { "dxgiHint", hint } });
-            _svc.UiSuspendChanged += susp => _router.PushEvent("ui.suspend", new Dictionary<string, object> { { "suspended", susp } });
+            _svc.UiSuspendChanged += susp =>
+            {
+                _router.PushEvent("ui.suspend", new Dictionary<string, object> { { "suspended", susp } });
+                SetWebViewMemoryTarget(susp);
+            };
             _svc.UpdateProgress += (pct, txt) => _router.PushEvent("update.progress", new Dictionary<string, object> { { "pct", pct }, { "text", txt } });
 
             HandleCreated += (s, e) => EnableDarkTitlebar();
@@ -312,6 +316,28 @@ namespace MenyooInstantLauncher
             {
                 Close();
             }
+        }
+
+        private void SetWebViewMemoryTarget(bool lowMemory)
+        {
+            if (IsDisposed || !IsHandleCreated || _webView == null) return;
+            try
+            {
+                BeginInvoke((Action)(() =>
+                {
+                    try
+                    {
+                        if (!IsDisposed && _webView != null && _webView.CoreWebView2 != null)
+                        {
+                            _webView.CoreWebView2.MemoryUsageTargetLevel = lowMemory
+                                ? CoreWebView2MemoryUsageTargetLevel.Low
+                                : CoreWebView2MemoryUsageTargetLevel.Normal;
+                        }
+                    }
+                    catch { }
+                }));
+            }
+            catch { }
         }
 
         private void PostJsonToWebView(string json)

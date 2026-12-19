@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.6";
+        public const string AppVersion = "2.5.7";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -496,6 +496,34 @@ namespace MenyooInstantLauncher
                     File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau.disabled"));
                 check("VISE.PhoneAppSyncAndOverlayEnabled", visePhoneFallbackOk && visePhone3dHandoffOk,
                     "fallback=" + visePhoneFallbackOk + " handoff3d=" + visePhone3dHandoffOk);
+
+                // 14. CopyFileIfChanged skips redundant SSD writes when size + timestamp match
+                string cSrc = Path.Combine(tempRoot, "copy_src.bin");
+                string cDst = Path.Combine(tempRoot, "copy_dst.bin");
+                File.WriteAllText(cSrc, "PAYLOAD_V1");
+                bool copied1 = LauncherService.CopyFileIfChanged(cSrc, cDst);
+                bool skipped2 = !LauncherService.CopyFileIfChanged(cSrc, cDst);
+                File.WriteAllText(cSrc, "PAYLOAD_V2_LONGER");
+                bool copied3 = LauncherService.CopyFileIfChanged(cSrc, cDst) && File.ReadAllText(cDst) == "PAYLOAD_V2_LONGER";
+                check("Perf.CopyFileIfChangedSkipsUnchanged", copied1 && skipped2 && copied3,
+                    "copied1=" + copied1 + " skipped2=" + skipped2 + " copied3=" + copied3);
+
+                // 15. VI-Emotes v1.2.1 zip extraction + PE MZ validation + runtime detection
+                string emZip = Path.Combine(tempRoot, "vi_emotes_test.zip");
+                string emRt = Path.Combine(tempRoot, "vi_emotes_rt");
+                Directory.CreateDirectory(emRt);
+                using (var za = System.IO.Compression.ZipFile.Open(emZip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    var e1 = za.CreateEntry("plugins/vi-emotes-pose.asi");
+                    using (var s1 = e1.Open()) { s1.Write(new byte[] { 0x4D, 0x5A, 0x90, 0x00 }, 0, 4); }
+                    var e2 = za.CreateEntry("plugins/vi-emotes-pose.ini");
+                    using (var sw = new StreamWriter(e2.Open())) { sw.Write("[arms]\r\nelbow_hinge=0\r\n"); }
+                    var e3 = za.CreateEntry("scripts/vi_emotes.luau");
+                    using (var sw = new StreamWriter(e3.Open())) { sw.Write("-- VI Emotes"); }
+                }
+                int emCount = LauncherService.ExtractViEmotesZipToRuntime(emZip, emRt);
+                bool emInstalled = emCount == 3 && LauncherService.IsViEmotesInstalledInDir(emRt);
+                check("VIEmotes.ExtractVerifyAndDetect", emInstalled, "count=" + emCount + " detected=" + LauncherService.IsViEmotesInstalledInDir(emRt));
             }
             catch (Exception ex)
             {
@@ -834,6 +862,7 @@ namespace MenyooInstantLauncher
         public string PublishedAt = "";
         public string Body = "";
         public string ExeDownloadUrl = "";
+        public string Sha256SumsUrl = "";
         public string Error = "";
     }
 
@@ -876,6 +905,11 @@ namespace MenyooInstantLauncher
                     if (am.Success)
                     {
                         res.ExeDownloadUrl = am.Groups[1].Value.Replace("\\/", "/");
+                    }
+                    var sm = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*SHA256SUMS[^\"]*\\.txt)\"", RegexOptions.IgnoreCase);
+                    if (sm.Success)
+                    {
+                        res.Sha256SumsUrl = sm.Groups[1].Value.Replace("\\/", "/");
                     }
                     res.Success = !string.IsNullOrEmpty(res.TagName);
                     if (!res.Success) res.Error = "Release vazia ou tag ausente.";

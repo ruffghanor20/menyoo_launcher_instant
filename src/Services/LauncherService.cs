@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -31,6 +32,10 @@ namespace MenyooInstantLauncher
         public const int MOD_VISE_ONLY = 2;
         public const int MOD_MENYOO_PLUS_VISE_SCRIPTS = 3;
         public const int MOD_NONE = 4;
+
+        private static readonly Regex AnsiEscapeRegex = new Regex(@"\x1B\[[0-9;]*m", RegexOptions.Compiled);
+        private static readonly Regex OverlayEnabledRegex = new Regex(@"(?im)^\s*enable_overlay\s*=", RegexOptions.Compiled);
+        private static readonly Regex OverlayReplaceRegex = new Regex(@"(?im)^(\s*enable_overlay\s*=\s*).*$", RegexOptions.Compiled);
 
         private static readonly string[] AllowedGraphicKeys =
         {
@@ -683,7 +688,7 @@ namespace MenyooInstantLauncher
         {
             return new List<Dictionary<string, object>>
             {
-                new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.1 (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
+                new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.2 BuckMe $1B (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
                 new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.8.0 Menu" }, { "shortName", "VISE v0.8.0" }, { "description", "Menu VISE v0.8.0 (PT-BR) + Natives + Luau + VFS + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
                 new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
@@ -705,6 +710,12 @@ namespace MenyooInstantLauncher
         {
             string pmSource = ResolvePandaMartSourceDir();
             bool hasPm = !string.IsNullOrEmpty(FindPandaMartDllInDir(pmSource)) || File.Exists(Path.Combine(_binDir, "pandamart", "phonemod-v6.5.dll"));
+            bool d, n, l;
+            string rtExe = ResolveRuntimeExe(out d, out n, out l);
+            string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
+            bool viEmotesInRt = IsViEmotesInstalledInDir(rtDir);
+            string viEmotesZip = ResolveViEmotesZipPath();
+            bool hasViEmotes = viEmotesInRt || !string.IsNullOrEmpty(viEmotesZip);
             return new Dictionary<string, object>
             {
                 { "hasMarketEmpirePlugin", File.Exists(Path.Combine(_binDir, "menyooStuff", "plugins", "MarketEmpireSensor.dll")) || File.Exists(_marketEmpireSensorSrc) },
@@ -716,7 +727,145 @@ namespace MenyooInstantLauncher
                 { "hasHdr", File.Exists(Path.Combine(_binDir, "reshade-addons", "larp-hdr.addon64")) },
                 { "hasPandaMart", hasPm },
                 { "pandaMartSource", hasPm ? pmSource : "" },
-                { "pandaMartEnabled", GetBool(_config, "pandaMart", false) }
+                { "pandaMartEnabled", GetBool(_config, "pandaMart", false) },
+                { "hasViEmotes", hasViEmotes },
+                { "viEmotesInActiveRuntime", viEmotesInRt },
+                { "viEmotesSource", viEmotesInRt ? rtDir : viEmotesZip }
+            };
+        }
+
+        public static bool IsViEmotesInstalledInDir(string runtimeDir)
+        {
+            if (string.IsNullOrEmpty(runtimeDir)) return false;
+            return File.Exists(Path.Combine(runtimeDir, "plugins", "vi-emotes-pose.asi")) &&
+                   File.Exists(Path.Combine(runtimeDir, "scripts", "vi_emotes.luau"));
+        }
+
+        public string ResolveViEmotesZipPath()
+        {
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string downloads = Path.Combine(userProfile, "Downloads");
+            var candidates = new[]
+            {
+                Path.Combine(downloads, "VI-Emotes-v1.2.1", "VI-Emotes-v1.2.1.zip"),
+                Path.Combine(downloads, "VI-Emotes-v1.2.1.zip"),
+                Path.Combine(_rootDir, "mods", "VI-Emotes-v1.2.1.zip")
+            };
+            foreach (string c in candidates)
+            {
+                if (File.Exists(c)) return c;
+            }
+            return "";
+        }
+
+        public static int ExtractViEmotesZipToRuntime(string zipPath, string runtimeDir)
+        {
+            if (string.IsNullOrEmpty(zipPath) || !File.Exists(zipPath))
+                throw new FileNotFoundException("Pacote VI-Emotes ZIP não encontrado.", zipPath);
+            if (string.IsNullOrEmpty(runtimeDir))
+                throw new ArgumentException("Diretório do runtime inválido.");
+
+            string rtFull = Path.GetFullPath(runtimeDir).TrimEnd('\\') + "\\";
+            Directory.CreateDirectory(runtimeDir);
+
+            int extracted = 0;
+            bool sawPoseAsi = false;
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(zipPath))
+            {
+                foreach (var entry in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    string rel = entry.FullName.Replace('/', '\\').TrimStart('\\');
+                    string dst = Path.GetFullPath(Path.Combine(runtimeDir, rel));
+                    if (!dst.StartsWith(rtFull, StringComparison.OrdinalIgnoreCase))
+                        throw new UnauthorizedAccessException("Caminho inválido detectado no pacote VI-Emotes: " + entry.FullName);
+
+                    string parent = Path.GetDirectoryName(dst);
+                    if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+
+                    if (rel.Equals("plugins\\vi-emotes-pose.asi", StringComparison.OrdinalIgnoreCase))
+                    {
+                        byte[] hdr = new byte[2];
+                        using (var es = entry.Open())
+                        {
+                            if (es.Read(hdr, 0, 2) != 2 || hdr[0] != 0x4D || hdr[1] != 0x5A)
+                                throw new InvalidOperationException("vi-emotes-pose.asi falhou na verificação de cabeçalho PE (MZ).");
+                        }
+                        sawPoseAsi = true;
+                    }
+
+                    // Skip overwriting identical unmodified files to avoid unnecessary SSD writes
+                    if (File.Exists(dst))
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(dst);
+                            if (fi.Length == entry.Length && Math.Abs((fi.LastWriteTimeUtc - entry.LastWriteTime.UtcDateTime).TotalSeconds) <= 2.0)
+                            {
+                                extracted++;
+                                continue;
+                            }
+                        }
+                        catch { }
+                    }
+                    System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, dst, true);
+                    extracted++;
+                }
+            }
+
+            if (!sawPoseAsi)
+                throw new InvalidOperationException("Pacote VI-Emotes não contém plugins\\vi-emotes-pose.asi.");
+            return extracted;
+        }
+
+        public Dictionary<string, object> InstallViEmotes()
+        {
+            if (IsGameRunning) throw new InvalidOperationException("Feche o jogo antes de instalar/sincronizar VI-Emotes.");
+            bool d, n, l;
+            string rtExe = ResolveRuntimeExe(out d, out n, out l);
+            string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
+            if (!Directory.Exists(rtDir))
+                throw new InvalidOperationException("Pasta do emulador ativo não encontrada: " + rtDir);
+
+            string zipPath = ResolveViEmotesZipPath();
+            bool downloaded = false;
+            if (string.IsNullOrEmpty(zipPath))
+            {
+                string dlDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "VI-Emotes-v1.2.1");
+                Directory.CreateDirectory(dlDir);
+                zipPath = Path.Combine(dlDir, "VI-Emotes-v1.2.1.zip");
+                string tmpZip = zipPath + ".part";
+                EmitLog("[VI-Emotes v1.2.1] Baixando pacote oficial de github.com/skicarver522/VI-Emotes...");
+                try
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
+                        wc.DownloadFile("https://github.com/skicarver522/VI-Emotes/releases/download/v1.2.1/VI-Emotes-v1.2.1.zip", tmpZip);
+                    }
+                    if (File.Exists(zipPath)) File.Delete(zipPath);
+                    File.Move(tmpZip, zipPath);
+                    downloaded = true;
+                }
+                catch
+                {
+                    try { if (File.Exists(tmpZip)) File.Delete(tmpZip); } catch { }
+                    throw;
+                }
+            }
+
+            int count = ExtractViEmotesZipToRuntime(zipPath, rtDir);
+            EnsureViseOverlayEnabled(Path.Combine(rtDir, "vise.ini"));
+            EmitLog(string.Format("[VI-Emotes v1.2.1] Sincronizado ({0} arquivos) em {1} (segure B no teclado ou D-Pad Esq no controle).", count, rtDir));
+            return new Dictionary<string, object>
+            {
+                { "installed", true },
+                { "downloaded", downloaded },
+                { "files", count },
+                { "targetDir", rtDir },
+                { "suite", GetSuiteStatus() },
+                { "message", string.Format("VI-Emotes v1.2.1 pronto em {0} ({1} arquivos verificados).", rtDir, count) }
             };
         }
 
@@ -955,7 +1104,7 @@ namespace MenyooInstantLauncher
                 if (File.Exists(dstDllDis)) { try { File.Delete(dstDllDis); } catch { } }
                 if (!string.Equals(Path.GetFullPath(dllToCopy), Path.GetFullPath(dstDll), StringComparison.OrdinalIgnoreCase))
                 {
-                    File.Copy(dllToCopy, dstDll, true);
+                    CopyFileIfChanged(dllToCopy, dstDll);
                 }
                 string metaSrcDir = !string.IsNullOrEmpty(srcDir) ? srcDir : Path.GetDirectoryName(dllToCopy);
                 if (!string.IsNullOrEmpty(metaSrcDir))
@@ -2339,7 +2488,7 @@ namespace MenyooInstantLauncher
         private void HandleGameLogLine(string line)
         {
             if (line == null) return;
-            string clean = Regex.Replace(line, @"\x1B\[[0-9;]*m", "");
+            string clean = line.IndexOf('\x1B') >= 0 ? AnsiEscapeRegex.Replace(line, "") : line;
             lock (_logLock)
             {
                 try { if (_logWriter != null) _logWriter.WriteLine(clean); } catch { }
@@ -2441,7 +2590,7 @@ namespace MenyooInstantLauncher
                         string s = Path.Combine(_binDir, cf);
                         if (File.Exists(s))
                         {
-                            try { File.Copy(s, Path.Combine(runtimeDir, cf), true); } catch { }
+                            try { CopyFileIfChanged(s, Path.Combine(runtimeDir, cf)); } catch { }
                         }
                     }
                     string srcStuff = Path.Combine(_binDir, "menyooStuff");
@@ -2455,7 +2604,7 @@ namespace MenyooInstantLauncher
                     {
                         string pDir = Path.Combine(runtimeDir, "menyooStuff", "plugins");
                         Directory.CreateDirectory(pDir);
-                        File.Copy(_marketEmpireSensorSrc, Path.Combine(pDir, "MarketEmpireSensor.dll"), true);
+                        CopyFileIfChanged(_marketEmpireSensorSrc, Path.Combine(pDir, "MarketEmpireSensor.dll"));
                     }
                     catch { }
                 }
@@ -2493,7 +2642,7 @@ namespace MenyooInstantLauncher
                     string srcF = Path.Combine(viseSrc, vf);
                     if (File.Exists(srcF))
                     {
-                        try { File.Copy(srcF, Path.Combine(runtimeDir, vf), true); } catch { }
+                        try { CopyFileIfChanged(srcF, Path.Combine(runtimeDir, vf)); } catch { }
                     }
                 }
                 string srcViseIni = Path.Combine(viseSrc, "vise.ini");
@@ -2519,7 +2668,7 @@ namespace MenyooInstantLauncher
                         string srcAsi = Path.Combine(srcPlugDir, asi);
                         if (File.Exists(srcAsi))
                         {
-                            try { File.Copy(srcAsi, Path.Combine(plugDir, asi), true); } catch { }
+                            try { CopyFileIfChanged(srcAsi, Path.Combine(plugDir, asi)); } catch { }
                         }
                     }
                     string srcLocales = Path.Combine(srcPlugDir, "locales");
@@ -2577,9 +2726,11 @@ namespace MenyooInstantLauncher
                     ? File.ReadAllText(viseIniPath, Encoding.UTF8)
                     : "[vise]\r\ntick_hz = 60\r\nlog_level = info\r\nenable_luau_watch = true\r\n";
 
-                if (Regex.IsMatch(txt, @"(?im)^\s*enable_overlay\s*="))
+                if (OverlayEnabledRegex.IsMatch(txt))
                 {
-                    txt = Regex.Replace(txt, @"(?im)^(\s*enable_overlay\s*=\s*).*$", "${1}true");
+                    string next = OverlayReplaceRegex.Replace(txt, "${1}true");
+                    if (string.Equals(next, txt, StringComparison.Ordinal)) return;
+                    txt = next;
                 }
                 else
                 {
@@ -2674,23 +2825,7 @@ namespace MenyooInstantLauncher
         {
             var info = GitHubUpdater.FetchLatestRelease(Program.GitHubRepo);
             _latestRelease = info;
-            _latestShaSumsUrl = "";
-            if (info != null && info.Success)
-            {
-                try
-                {
-                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
-                    using (var wc = new WebClient())
-                    {
-                        wc.Encoding = Encoding.UTF8;
-                        wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
-                        string json = wc.DownloadString("https://api.github.com/repos/" + Program.GitHubRepo + "/releases/latest");
-                        var sm = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*SHA256SUMS[^\"]*\\.txt)\"", RegexOptions.IgnoreCase);
-                        if (sm.Success) _latestShaSumsUrl = sm.Groups[1].Value.Replace("\\/", "/");
-                    }
-                }
-                catch { }
-            }
+            _latestShaSumsUrl = (info != null && info.Success && !string.IsNullOrEmpty(info.Sha256SumsUrl)) ? info.Sha256SumsUrl : "";
 
             bool newer = info != null && info.Success && GitHubUpdater.IsNewerVersion(info.TagName, Program.AppVersion);
             return new Dictionary<string, object>
@@ -2809,7 +2944,6 @@ namespace MenyooInstantLauncher
 
         public List<Dictionary<string, object>> CheckRadar()
         {
-            var items = new List<Dictionary<string, object>>();
             var targets = new[]
             {
                 Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
@@ -2819,31 +2953,48 @@ namespace MenyooInstantLauncher
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.7"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.1"),
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.8.0"),
+                Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v1.2.1"),
                 Tuple.Create("PandaMart (Loja Celular)", "Leering/PandaMart", "v6.5"),
                 Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
                 Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.4.0")
             };
 
-            foreach (var t in targets)
+            // Query all upstream repositories in parallel while preserving deterministic card order
+            var tasks = new Task<Dictionary<string, object>>[targets.Length];
+            for (int i = 0; i < targets.Length; i++)
             {
-                try
+                var t = targets[i];
+                tasks[i] = Task.Run(() =>
                 {
-                    var rel = GitHubUpdater.FetchLatestRelease(t.Item2);
-                    bool ok = rel != null && rel.Success;
-                    items.Add(new Dictionary<string, object>
+                    try
                     {
-                        { "name", t.Item1 },
-                        { "localVersion", t.Item3 },
-                        { "remoteVersion", ok ? rel.TagName : "" },
-                        { "upToDate", ok && string.Equals(rel.TagName, t.Item3, StringComparison.OrdinalIgnoreCase) },
-                        { "error", ok ? "" : (rel != null ? rel.Error : "Offline") }
-                    });
-                }
-                catch (Exception ex)
-                {
-                    items.Add(new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } });
-                }
+                        var rel = GitHubUpdater.FetchLatestRelease(t.Item2);
+                        bool ok = rel != null && rel.Success;
+                        return new Dictionary<string, object>
+                        {
+                            { "name", t.Item1 },
+                            { "localVersion", t.Item3 },
+                            { "remoteVersion", ok ? rel.TagName : "" },
+                            { "upToDate", ok && string.Equals(rel.TagName, t.Item3, StringComparison.OrdinalIgnoreCase) },
+                            { "error", ok ? "" : (rel != null ? rel.Error : "Offline") }
+                        };
+                    }
+                    catch (Exception ex)
+                    {
+                        return new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } };
+                    }
+                });
+            }
+
+            try { Task.WaitAll(tasks, 15000); } catch { }
+            var items = new List<Dictionary<string, object>>(targets.Length);
+            for (int i = 0; i < tasks.Length; i++)
+            {
+                if (tasks[i].IsCompleted && !tasks[i].IsFaulted && tasks[i].Result != null)
+                    items.Add(tasks[i].Result);
+                else
+                    items.Add(new Dictionary<string, object> { { "name", targets[i].Item1 }, { "localVersion", targets[i].Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", "Timeout" } });
             }
 
             return items;
@@ -2908,7 +3059,14 @@ namespace MenyooInstantLauncher
 
         private static bool IsHexTitleId(string s)
         {
-            return !string.IsNullOrEmpty(s) && Regex.IsMatch(s, "^[0-9A-Fa-f]{8}$");
+            if (string.IsNullOrEmpty(s) || s.Length != 8) return false;
+            for (int i = 0; i < 8; i++)
+            {
+                char c = s[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return false;
+            }
+            return true;
         }
 
         private static string ExtractTitleIdFromPath(string p)
@@ -2932,6 +3090,26 @@ namespace MenyooInstantLauncher
                 CopyDirectoryRecursive(sub, Path.Combine(destDir, Path.GetFileName(sub)));
         }
 
+        public static bool CopyFileIfChanged(string src, string dst)
+        {
+            if (string.IsNullOrEmpty(src) || string.IsNullOrEmpty(dst) || !File.Exists(src)) return false;
+            try
+            {
+                if (File.Exists(dst))
+                {
+                    var si = new FileInfo(src);
+                    var di = new FileInfo(dst);
+                    if (si.Length == di.Length && Math.Abs((si.LastWriteTimeUtc - di.LastWriteTimeUtc).TotalSeconds) <= 2.0)
+                        return false;
+                }
+            }
+            catch { }
+            string parent = Path.GetDirectoryName(dst);
+            if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+            File.Copy(src, dst, true);
+            return true;
+        }
+
         private static void CopyDirectoryPreserveExisting(string sourceDir, string destDir, bool overwrite)
         {
             Directory.CreateDirectory(destDir);
@@ -2940,7 +3118,8 @@ namespace MenyooInstantLauncher
                 string name = Path.GetFileName(file);
                 if (name.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
                 string dst = Path.Combine(destDir, name);
-                if (overwrite || !File.Exists(dst)) File.Copy(file, dst, true);
+                if (overwrite) CopyFileIfChanged(file, dst);
+                else if (!File.Exists(dst)) File.Copy(file, dst, false);
             }
             foreach (string sub in Directory.GetDirectories(sourceDir))
                 CopyDirectoryPreserveExisting(sub, Path.Combine(destDir, Path.GetFileName(sub)), overwrite);

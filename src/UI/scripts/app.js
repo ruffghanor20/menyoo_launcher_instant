@@ -759,17 +759,19 @@
         '<article class="card span-7">' +
           '<div class="card-head"><h2 class="card-title">' + I.get('sparkles') + ' Suite Leonida &amp; Complementos</h2></div>' +
           '<div class="pill-row">' +
-            '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.1</span>' +
+            '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.2 (BuckMe $1B)</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
             '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.8.0</span>' +
+            '<span class="pill ' + (suite.viEmotesInActiveRuntime ? 'ok' : (suite.hasViEmotes ? 'info' : 'warn')) + '">' + I.get(suite.viEmotesInActiveRuntime ? 'check' : 'alert') + ' VI-Emotes v1.2.1</span>' +
             '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.4.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
             '<span class="pill ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + I.get(suite.hasPandaMart ? 'check' : 'alert') + ' PandaMart v6.5</span>' +
           '</div>' +
           '<div class="row mt-16">' +
-            '<button class="btn" id="btnModMarket" type="button"' + (!suite.hasMarketEmpireApp ? ' disabled' : '') + '>' + I.get('chart') + ' Abrir MarketEmpire v3.1</button>' +
+            '<button class="btn" id="btnModMarket" type="button"' + (!suite.hasMarketEmpireApp ? ' disabled' : '') + '>' + I.get('chart') + ' Abrir MarketEmpire v3.2</button>' +
             '<button class="btn" id="btnModRadio" type="button"' + (!suite.hasMediaRadioApp ? ' disabled' : '') + '>' + I.get('radio') + ' Abrir MediaRadio</button>' +
             '<button class="btn" id="btnModIcons" type="button"' + (!suite.hasIcons ? ' disabled' : '') + '>' + I.get('gamepad') + ' Instalar Ícones Controle</button>' +
+            '<button class="btn" id="btnInstallViEmotes" type="button">' + I.get('download') + ' ' + (suite.viEmotesInActiveRuntime ? 'Sincronizar VI-Emotes v1.2.1' : 'Instalar VI-Emotes v1.2.1') + '</button>' +
           '</div>' +
         '</article>' +
 
@@ -779,7 +781,8 @@
             '<div><b>Menyoo DX12 v4.1.2:</b> <span class="mono">F8</span> (teclado) ou <span class="mono">RB + D-Pad Baixo</span></div>' +
             '<div><b>Larp / VODKA:</b> <span class="mono">F10</span> Menu Gráfico · <span class="mono">F9</span> HUD FPS/VRAM</div>' +
             '<div><b>Kerosene / VISE:</b> <span class="mono">F4</span> · <span class="mono">RB+Esq</span> (Kerosene) / <span class="mono">L1+Dir</span> (VISE)</div>' +
-            '<div><b>MarketEmpire v3.1:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas</div>' +
+            '<div><b>MarketEmpire v3.2:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas (BuckMe $1B)</div>' +
+            '<div><b>VI-Emotes v1.2.1:</b> Segurar <span class="mono">B</span> ou <span class="mono">D-Pad Esq</span> · <span class="mono">Y / Triângulo</span> Party Mode</div>' +
             '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
           '</div>' +
@@ -824,6 +827,20 @@
     $('btnModMarket').onclick = function () { launchSuiteApp('market'); };
     $('btnModRadio').onclick = function () { launchSuiteApp('radio'); };
     $('btnModIcons').onclick = function () { launchSuiteApp('icons'); };
+    $('btnInstallViEmotes').onclick = function () {
+      var btn = this;
+      btn.disabled = true;
+      toast('Sincronizando / instalando VI-Emotes v1.2.1 (skicarver522) no emulador ativo...', 'info');
+      B.call('mods.installViEmotes', {}, 300000).then(function (r) {
+        btn.disabled = false;
+        if (r && r.suite) st.suite = r.suite;
+        toast((r && r.message) ? r.message : 'VI-Emotes v1.2.1 pronto.', 'ok');
+        renderMods();
+      }).catch(function (e) {
+        btn.disabled = false;
+        showErr(e);
+      });
+    };
     bindSwitch('swPandaMart', function (v) {
       st.config.pandaMart = v;
       renderChrome();
