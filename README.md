@@ -6,6 +6,21 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.5.8
+
+* **Pack Comunidade GTA VI (8 Mods Integrados):** detecção automática na aba **Mods & Suite Leonida**, guia rápido de atalhos e monitoramento paralelo no **Radar Upstream** para:
+  * **FocusLoot (`v3.1.1`)** — `blakceyes/FocusLoot` (plugin ASI via bridge ViceHook do VISE v0.8.0)
+  * **larp-bot (`v1.5.4-beta`)** — `YeokiNoewChi/larp-bot` (Tracker Hack, RAM addon e Living Weather em Luau)
+  * **Home Sweet Home (`v0.3.0`)** — `sjackp/Home-Sweet-Home` (DLL nativa em `mods\`, `Ctrl+Shift+F8` / `Ctrl+Shift+F11`)
+  * **Fish Market Simple (`v1.1.0`)** — `dalthran/fish-market-simple` (plugin nativo VISE v0.8.0, 64 mercados)
+  * **GTA-6-Webshooters (`1.0.3`)** — `dreddsy/GTA-6-Webshooters` (Luau + animações/teias isoladas em `game_overlay\`, `LB + D-Pad Dir` ou `F8`)
+  * **HelpMe (`v1.0.0`)** — `keiranross/HelpMe` (App 911 de emergências no celular via VISE Luau)
+  * **Fight Club VI (`v0.3.13-beta`)** — `eyedeuh/Fight-Club-VI` (DLL nativa + 3 clubes noturnos após 22h)
+  * **Leonida Patrol (`v1.1.6`)** — `Zockernext/leonida-patrol` (plugins nativos VISE + scripts de patrulha policial)
+* **MarketEmpire v3.2 + VI-Emotes v1.2.1:** débito real no BuckMe/Story Bank (até $1B) via `COMMAND_LOCK`, sincronização 1-clique do **VI-Emotes v1.2.1** (`skicarver522/VI-Emotes`), `CopyFileIfChanged` (menos escritas SSD), WebView2 `MemoryUsageTargetLevel.Low` em jogo e Radar Upstream em paralelo.
+
+---
+
 ## Novidades da v2.4.0
 
 * **Nova Interface em 4 Abas (`904×778`):**

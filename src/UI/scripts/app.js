@@ -783,10 +783,15 @@
             '<div><b>Kerosene / VISE:</b> <span class="mono">F4</span> · <span class="mono">RB+Esq</span> (Kerosene) / <span class="mono">L1+Dir</span> (VISE)</div>' +
             '<div><b>MarketEmpire v3.2:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas (BuckMe $1B)</div>' +
             '<div><b>VI-Emotes v1.2.1:</b> Segurar <span class="mono">B</span> ou <span class="mono">D-Pad Esq</span> · <span class="mono">Y / Triângulo</span> Party Mode</div>' +
+            '<div><b>Webshooters 1.0.3:</b> <span class="mono">LB + D-Pad Dir</span> (ou <span class="mono">F8</span>) · Segurar <span class="mono">RT / Botão Esq</span> para lançar teia</div>' +
+            '<div><b>Home Sweet Home v0.3.0:</b> <span class="mono">Ctrl+Shift+F8</span> ativar · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
+            '<div><b>Fight Club VI / Leonida Patrol / HelpMe:</b> Clubes após 22h · Patrulha policial VISE · App <span class="mono">911</span> no celular</div>' +
             '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
           '</div>' +
         '</article>' +
+
+        buildCommunityModsCardHtml(suite.communityMods) +
 
         '<article class="card span-12">' +
           '<div class="card-head">' +
@@ -865,6 +870,38 @@
       }).catch(showErr);
     };
     wireFootballAndStreamControls(root);
+  }
+
+  function buildCommunityModsCardHtml(cm) {
+    var data = cm || { installedCount: 0, totalCount: 8, items: [] };
+    var items = Array.isArray(data.items) ? data.items : [];
+    var installedCount = data.installedCount || 0;
+    var totalCount = data.totalCount || items.length || 8;
+    var badgeCls = installedCount >= totalCount ? 'ok' : (installedCount > 0 ? 'info' : 'warn');
+    var pillsHtml = '';
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var ok = !!it.installed;
+      pillsHtml +=
+        '<div class="choice-card' + (ok ? ' active' : '') + '" style="cursor:default;pointer-events:none;padding:10px 12px">' +
+          '<div class="choice-card-top">' +
+            '<span class="choice-card-title" style="font-size:13px">' + esc(it.name) + ' <span class="mono muted" style="font-size:11px">' + esc(it.version) + '</span></span>' +
+            '<span class="pill small ' + (ok ? 'ok' : 'warn') + '">' + I.get(ok ? 'check' : 'alert') + (ok ? ' Ativo' : ' Ausente') + '</span>' +
+          '</div>' +
+          '<div class="small muted" style="margin-top:4px">' + esc(it.trigger) + ' · <span class="mono">' + esc(it.kind) + '</span></div>' +
+        '</div>';
+    }
+    return '<article class="card span-12">' +
+      '<div class="card-head">' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.5.8 — 8 Mods Integrados)</h2>' +
+        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.8.0 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
+        '<span class="pill small ' + badgeCls + '">' + I.get(installedCount >= totalCount ? 'check' : 'alert') + ' ' + installedCount + '/' + totalCount + ' Instalados</span>' +
+      '</div>' +
+      '<div class="choice-grid mt-12">' + pillsHtml + '</div>' +
+      '<div class="notice info mt-12">' + I.get('alert') +
+        '<div><b>Dica de Teclado (Webshooters):</b> <code>GTA-6-Webshooters</code> usa <span class="mono">F8</span> no teclado (ou <span class="mono">LB + D-Pad Dir</span> no controle). Se preferir evitar acionamento simultâneo com o Menyoo em <span class="mono">F8</span>, troque a Tecla do Menyoo acima para <span class="mono">F7</span> ou <span class="mono">Insert</span>.</div>' +
+      '</div>' +
+    '</article>';
   }
 
   function buildFootballStudioCardHtml() {

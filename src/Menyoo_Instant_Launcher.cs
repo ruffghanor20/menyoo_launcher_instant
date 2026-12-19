@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.7";
+        public const string AppVersion = "2.5.8";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -524,6 +524,29 @@ namespace MenyooInstantLauncher
                 int emCount = LauncherService.ExtractViEmotesZipToRuntime(emZip, emRt);
                 bool emInstalled = emCount == 3 && LauncherService.IsViEmotesInstalledInDir(emRt);
                 check("VIEmotes.ExtractVerifyAndDetect", emInstalled, "count=" + emCount + " detected=" + LauncherService.IsViEmotesInstalledInDir(emRt));
+
+                // 16. Community Mods Pack v2.5.8 detection (8 mods across VISE plugins/scripts + Larp native /mods)
+                string cmRtRoot = Path.Combine(tempRoot, "cm_larp");
+                string cmRtBin = Path.Combine(cmRtRoot, "bin");
+                string cmRtMods = Path.Combine(cmRtRoot, "mods");
+                Directory.CreateDirectory(Path.Combine(cmRtBin, "plugins"));
+                Directory.CreateDirectory(Path.Combine(cmRtBin, "scripts"));
+                Directory.CreateDirectory(cmRtMods);
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "FocusLoot.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "tracker_hack.luau"), "-- lb");
+                File.WriteAllText(Path.Combine(cmRtMods, "HomeSweetHome.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "fish-market.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "web_swing.luau"), "-- ws");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "helpme.luau"), "-- hm");
+                File.WriteAllText(Path.Combine(cmRtMods, "fight_club.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "leonida_native.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "leonida_patrol.luau"), "-- lp");
+                var cmAll = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                var cmEmpty = LauncherService.DetectCommunityMods(Path.Combine(tempRoot, "missing_rt"), Path.Combine(tempRoot, "missing_mods"));
+                check("CommunityMods.DetectInstalledPack",
+                    Convert.ToInt32(cmAll["installedCount"]) == 8 && Convert.ToInt32(cmAll["totalCount"]) == 8 &&
+                    Convert.ToInt32(cmEmpty["installedCount"]) == 0,
+                    "all=" + cmAll["installedCount"] + "/" + cmAll["totalCount"] + " empty=" + cmEmpty["installedCount"]);
             }
             catch (Exception ex)
             {

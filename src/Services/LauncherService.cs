@@ -713,9 +713,11 @@ namespace MenyooInstantLauncher
             bool d, n, l;
             string rtExe = ResolveRuntimeExe(out d, out n, out l);
             string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
+            string nativeModsDir = ResolveNativeModsDir(rtDir, _rootDir, l);
             bool viEmotesInRt = IsViEmotesInstalledInDir(rtDir);
             string viEmotesZip = ResolveViEmotesZipPath();
             bool hasViEmotes = viEmotesInRt || !string.IsNullOrEmpty(viEmotesZip);
+            var communityMods = DetectCommunityMods(rtDir, nativeModsDir);
             return new Dictionary<string, object>
             {
                 { "hasMarketEmpirePlugin", File.Exists(Path.Combine(_binDir, "menyooStuff", "plugins", "MarketEmpireSensor.dll")) || File.Exists(_marketEmpireSensorSrc) },
@@ -730,7 +732,52 @@ namespace MenyooInstantLauncher
                 { "pandaMartEnabled", GetBool(_config, "pandaMart", false) },
                 { "hasViEmotes", hasViEmotes },
                 { "viEmotesInActiveRuntime", viEmotesInRt },
-                { "viEmotesSource", viEmotesInRt ? rtDir : viEmotesZip }
+                { "viEmotesSource", viEmotesInRt ? rtDir : viEmotesZip },
+                { "communityMods", communityMods }
+            };
+        }
+
+        public static Dictionary<string, object> DetectCommunityMods(string runtimeDir, string nativeModsDir)
+        {
+            string rt = runtimeDir ?? "";
+            string nm = nativeModsDir ?? "";
+            bool hasFocusLoot = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "FocusLoot.asi"));
+            bool hasLarpBot = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "tracker_hack.luau"));
+            bool hasHomeSweetHome = !string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "HomeSweetHome.dll"));
+            bool hasFishMarket = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "fish-market.asi"));
+            bool hasWebShooters = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "web_swing.luau"));
+            bool hasHelpMe = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "helpme.luau"));
+            bool hasFightClub = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "fight_club.dll"))) ||
+                                (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "fight_club.dll")));
+            bool hasLeonidaPatrol = !string.IsNullOrEmpty(rt) &&
+                                    File.Exists(Path.Combine(rt, "plugins", "leonida_native.asi")) &&
+                                    File.Exists(Path.Combine(rt, "scripts", "leonida_patrol.luau"));
+
+            var items = new List<Dictionary<string, object>>
+            {
+                new Dictionary<string, object> { { "id", "focusLoot" }, { "name", "FocusLoot" }, { "version", "v3.1.1" }, { "repo", "blakceyes/FocusLoot" }, { "kind", "VISE/ViceHook ASI" }, { "trigger", "Foco/Loot automático" }, { "installed", hasFocusLoot } },
+                new Dictionary<string, object> { { "id", "larpBot" }, { "name", "larp-bot" }, { "version", "v1.5.4-beta" }, { "repo", "YeokiNoewChi/larp-bot" }, { "kind", "VISE Luau" }, { "trigger", "Tracker Hack + Clima Vivo" }, { "installed", hasLarpBot } },
+                new Dictionary<string, object> { { "id", "homeSweetHome" }, { "name", "Home Sweet Home" }, { "version", "v0.3.0" }, { "repo", "sjackp/Home-Sweet-Home" }, { "kind", "Native DLL" }, { "trigger", "Ctrl+Shift+F8 (Casas)" }, { "installed", hasHomeSweetHome } },
+                new Dictionary<string, object> { { "id", "fishMarket" }, { "name", "Fish Market" }, { "version", "v1.1.0" }, { "repo", "dalthran/fish-market-simple" }, { "kind", "VISE ASI" }, { "trigger", "Pesca e venda em 64 mercados" }, { "installed", hasFishMarket } },
+                new Dictionary<string, object> { { "id", "webShooters" }, { "name", "GTA-6-Webshooters" }, { "version", "1.0.3" }, { "repo", "dreddsy/GTA-6-Webshooters" }, { "kind", "VISE Luau + Overlay RPF" }, { "trigger", "F8 / LB+Dir + RT (Teia)" }, { "installed", hasWebShooters } },
+                new Dictionary<string, object> { { "id", "helpMe" }, { "name", "HelpMe 911" }, { "version", "v1.0.0" }, { "repo", "keiranross/HelpMe" }, { "kind", "VISE Luau" }, { "trigger", "App 911 no Celular" }, { "installed", hasHelpMe } },
+                new Dictionary<string, object> { { "id", "fightClub" }, { "name", "Fight Club VI" }, { "version", "v0.3.13-beta" }, { "repo", "eyedeuh/Fight-Club-VI" }, { "kind", "Native DLL" }, { "trigger", "3 Clubes após 22h (Abel)" }, { "installed", hasFightClub } },
+                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.6" }, { "repo", "Zockernext/leonida-patrol" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Patrulha Policial / Ocorrências" }, { "installed", hasLeonidaPatrol } }
+            };
+
+            int count = 0;
+            foreach (var it in items)
+            {
+                if ((bool)it["installed"]) count++;
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "installedCount", count },
+                { "totalCount", items.Count },
+                { "runtimeDir", rt },
+                { "nativeModsDir", nm },
+                { "items", items }
             };
         }
 
@@ -2074,7 +2121,7 @@ namespace MenyooInstantLauncher
         {
             string exe;
             string name;
-            if (appKey == "market") { exe = _marketEmpireExe; name = "MarketEmpire v3.1"; }
+            if (appKey == "market") { exe = _marketEmpireExe; name = "MarketEmpire v3.2"; }
             else if (appKey == "radio") { exe = _mediaRadioExe; name = "MediaRadio"; }
             else if (appKey == "icons") { exe = _iconsInstallerExe; name = "Controller Icons v0.8.11"; }
             else throw new ArgumentException("Aplicativo da suite desconhecido.");
@@ -2954,6 +3001,14 @@ namespace MenyooInstantLauncher
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.1"),
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.8.0"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v1.2.1"),
+                Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.1"),
+                Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.5.4-beta"),
+                Tuple.Create("Home Sweet Home (Casas)", "sjackp/Home-Sweet-Home", "v0.3.0"),
+                Tuple.Create("Fish Market (Pesca)", "dalthran/fish-market-simple", "v1.1.0"),
+                Tuple.Create("GTA-6-Webshooters", "dreddsy/GTA-6-Webshooters", "1.0.3"),
+                Tuple.Create("HelpMe (911 Emergências)", "keiranross/HelpMe", "v1.0.0"),
+                Tuple.Create("Fight Club VI (Lutas)", "eyedeuh/Fight-Club-VI", "v0.3.13-beta"),
+                Tuple.Create("Leonida Patrol (Polícia)", "Zockernext/leonida-patrol", "v1.1.6"),
                 Tuple.Create("PandaMart (Loja Celular)", "Leering/PandaMart", "v6.5"),
                 Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
