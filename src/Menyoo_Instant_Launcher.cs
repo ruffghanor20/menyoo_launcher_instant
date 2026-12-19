@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.5.8";
+        public const string AppVersion = "2.5.9";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -481,12 +481,15 @@ namespace MenyooInstantLauncher
                 string vDst = Path.Combine(tempRoot, "vise_rt");
                 Directory.CreateDirectory(vDst);
                 string vIni = Path.Combine(vDst, "vise.ini");
-                File.WriteAllText(vIni, "[vise]\r\ntick_hz = 60\r\nenable_overlay = false\r\n");
+                File.WriteAllText(vIni, "[vise]\r\ntick_hz = 60\r\nenable_overlay = false\r\nenable_luau_watch = false\r\nframe_gen_compat = true\r\n");
                 LauncherService.EnsureViseOverlayEnabled(vIni);
                 LauncherService.SyncVisePhoneAppScripts(vSrc, vDst, false);
                 string vIniAfter = File.ReadAllText(vIni);
                 bool visePhoneFallbackOk =
                     vIniAfter.Contains("enable_overlay = true") &&
+                    vIniAfter.Contains("enable_luau_watch = true") &&
+                    vIniAfter.Contains("frame_gen_compat = auto") &&
+                    vIniAfter.Contains("max_source_bytes = 262144") &&
                     File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "assets", "market_empire_icon.png")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "lib", "phone_app.luau"));

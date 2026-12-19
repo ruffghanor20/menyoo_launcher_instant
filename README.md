@@ -6,6 +6,15 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.5.9
+
+* **Upgrade para VISE v0.9.0 (`ViceHook 0.17.0` com 157 exports + `vise-textures.asi`):**
+  * Corrige o spawn de NPCs/objetos (`spawnPedOutfit`, `spawnPed`, `spawnObject`) no **Fight Club VI**, eliminando o travamento de `250 ms/frame` (4 FPS) próximo aos clubes;
+  * Habilita o **`FocusLoot.asi`** (`hookInstall`, `unloadHandlerRegister`, `logLine`) com `0` erros e mantendo compatibilidade total com **PandaMart v6.5 + Bolsa Leonida 3D**;
+  * Sincroniza automaticamente `vise-textures.asi`, desativa o plugin de exemplo `hello.asi` e garante `vise.ini` com `enable_overlay = true`, `enable_luau_watch = true`, `frame_gen_compat = auto` e `max_source_bytes = 262144`.
+
+---
+
 ## Novidades da v2.5.8
 
 * **Pack Comunidade GTA VI (8 Mods Integrados):** detecção automática na aba **Mods & Suite Leonida**, guia rápido de atalhos e monitoramento paralelo no **Radar Upstream** para:

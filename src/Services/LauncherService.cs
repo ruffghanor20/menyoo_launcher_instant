@@ -36,6 +36,10 @@ namespace MenyooInstantLauncher
         private static readonly Regex AnsiEscapeRegex = new Regex(@"\x1B\[[0-9;]*m", RegexOptions.Compiled);
         private static readonly Regex OverlayEnabledRegex = new Regex(@"(?im)^\s*enable_overlay\s*=", RegexOptions.Compiled);
         private static readonly Regex OverlayReplaceRegex = new Regex(@"(?im)^(\s*enable_overlay\s*=\s*).*$", RegexOptions.Compiled);
+        private static readonly Regex LuauWatchRegex = new Regex(@"(?im)^\s*enable_luau_watch\s*=", RegexOptions.Compiled);
+        private static readonly Regex LuauWatchReplaceRegex = new Regex(@"(?im)^(\s*enable_luau_watch\s*=\s*).*$", RegexOptions.Compiled);
+        private static readonly Regex FrameGenCompatRegex = new Regex(@"(?im)^\s*frame_gen_compat\s*=\s*([^\r\n;#]*)", RegexOptions.Compiled);
+        private static readonly Regex MaxSourceBytesRegex = new Regex(@"(?im)^\s*max_source_bytes\s*=\s*(\d+)", RegexOptions.Compiled);
 
         private static readonly string[] AllowedGraphicKeys =
         {
@@ -690,7 +694,7 @@ namespace MenyooInstantLauncher
             {
                 new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.2 BuckMe $1B (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
-                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.8.0 Menu" }, { "shortName", "VISE v0.8.0" }, { "description", "Menu VISE v0.8.0 (PT-BR) + Natives + Luau + VFS + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
+                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.9.0 Menu" }, { "shortName", "VISE v0.9.0" }, { "description", "Menu VISE v0.9.0 (PT-BR) + ViceHook 0.17.0 (157 exports) + Luau + VFS + Textures + DualSense (Menyoo desativado)." }, { "shortcut", "F4 / L1 + Dir" } },
                 new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_NONE }, { "name", "Nenhum Mod Menu" }, { "shortName", "Jogo Limpo" }, { "description", "Todos os mod menus desativados (mantém apenas jogo e MediaRadio)." }, { "shortcut", "Mod Menu OFF" } }
             };
@@ -2683,7 +2687,7 @@ namespace MenyooInstantLauncher
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
-                // Sync matching VISE v0.8.0 core, proxy, ViceHook compat, profiles, plugins & locales
+                // Sync matching VISE v0.9.0 core, proxy, ViceHook 0.17.0 compat (157 exports), profiles, plugins & locales
                 foreach (string vf in new[] { "vise_core.dll", "xinput1_4.dll", "ViceHook.dll" })
                 {
                     string srcF = Path.Combine(viseSrc, vf);
@@ -2710,7 +2714,7 @@ namespace MenyooInstantLauncher
                 string srcPlugDir = Path.Combine(viseSrc, "plugins");
                 if (Directory.Exists(srcPlugDir))
                 {
-                    foreach (string asi in new[] { "vise-vfs.asi", "vise-luau.asi", "vise-mnk.asi", "vise-menu.asi" })
+                    foreach (string asi in new[] { "vise-vfs.asi", "vise-luau.asi", "vise-mnk.asi", "vise-textures.asi", "vise-menu.asi" })
                     {
                         string srcAsi = Path.Combine(srcPlugDir, asi);
                         if (File.Exists(srcAsi))
@@ -2718,6 +2722,8 @@ namespace MenyooInstantLauncher
                             try { CopyFileIfChanged(srcAsi, Path.Combine(plugDir, asi)); } catch { }
                         }
                     }
+                    // Disable noisy sample hello.asi if left over from older bundles
+                    ToggleFileState(Path.Combine(plugDir, "hello.asi"), Path.Combine(plugDir, "hello.asi.disabled"), false);
                     string srcLocales = Path.Combine(srcPlugDir, "locales");
                     if (Directory.Exists(srcLocales))
                     {
@@ -2769,20 +2775,49 @@ namespace MenyooInstantLauncher
             {
                 string dir = Path.GetDirectoryName(viseIniPath);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                string txt = File.Exists(viseIniPath)
+                string orig = File.Exists(viseIniPath)
                     ? File.ReadAllText(viseIniPath, Encoding.UTF8)
-                    : "[vise]\r\ntick_hz = 60\r\nlog_level = info\r\nenable_luau_watch = true\r\n";
+                    : "[vise]\r\ntick_hz = 144\r\ngame_tick = frame\r\nlog_level = info\r\nenable_luau_watch = true\r\n";
 
+                string txt = orig;
                 if (OverlayEnabledRegex.IsMatch(txt))
+                    txt = OverlayReplaceRegex.Replace(txt, "${1}true");
+                else
+                    txt = txt.TrimEnd() + "\r\nenable_overlay = true\r\n";
+
+                // VISE requires enable_luau_watch = true to load scripts\*.luau
+                if (LuauWatchRegex.IsMatch(txt))
+                    txt = LuauWatchReplaceRegex.Replace(txt, "${1}true");
+                else
+                    txt = txt.TrimEnd() + "\r\nenable_luau_watch = true\r\n";
+
+                // VISE v0.9.0 frame_gen_compat accepts auto | safe | off
+                var fgm = FrameGenCompatRegex.Match(txt);
+                if (fgm.Success)
                 {
-                    string next = OverlayReplaceRegex.Replace(txt, "${1}true");
-                    if (string.Equals(next, txt, StringComparison.Ordinal)) return;
-                    txt = next;
+                    string cur = fgm.Groups[1].Value.Trim().ToLowerInvariant();
+                    if (cur != "auto" && cur != "safe" && cur != "off")
+                        txt = FrameGenCompatRegex.Replace(txt, "frame_gen_compat = auto");
                 }
                 else
                 {
-                    txt = txt.TrimEnd() + "\r\nenable_overlay = true\r\n";
+                    txt = txt.TrimEnd() + "\r\nframe_gen_compat = auto\r\n";
                 }
+
+                // Ensure large Luau scripts (e.g. Leonida Patrol, larp-bot) never exceed source cap
+                var msb = MaxSourceBytesRegex.Match(txt);
+                if (msb.Success)
+                {
+                    int curBytes;
+                    if (int.TryParse(msb.Groups[1].Value, out curBytes) && curBytes < 262144)
+                        txt = MaxSourceBytesRegex.Replace(txt, "max_source_bytes = 262144");
+                }
+                else
+                {
+                    txt = txt.TrimEnd() + "\r\nmax_source_bytes = 262144\r\n";
+                }
+
+                if (File.Exists(viseIniPath) && string.Equals(txt, orig, StringComparison.Ordinal)) return;
                 AtomicWriteText(viseIniPath, txt);
             }
             catch { }
@@ -2999,7 +3034,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.7"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.1"),
-                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.8.0"),
+                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.0"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v1.2.1"),
                 Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.1"),
                 Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.5.4-beta"),
