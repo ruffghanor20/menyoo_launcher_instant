@@ -209,6 +209,7 @@ namespace MenyooInstantLauncher
             var candidates = new List<string>();
             if (preferRdna)
             {
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.2", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.1", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.0", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA", "vodka.exe"));
@@ -643,7 +644,7 @@ namespace MenyooInstantLauncher
             list.Add(MakeRtCard(RT_AUTO, "Automático (GPU)", "Auto", "Seleciona Darner em NVIDIA RTX e Nextena em AMD/Intel.", "Dinâmico", "AMD / NVIDIA / Intel", autoPath, _hw.IsIntel || (!_hw.IsAmd && !_hw.IsNvidia)));
             list.Add(MakeRtCard(RT_NEXTENA, "Nextena v1.2.0", "Nextena v1.2.0", "Zero-Preload, Fast LIFO Texture Streaming, No-Wait, VRS Hardware e cache_nextena isolado.", "v1.2.0", "AMD / NVIDIA", _nextenaExe, false));
             list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense, Heap NV e cache_darner isolado.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
-            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x, mods completos e cache\\ dedicado.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, _hw.IsAmd));
+            list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x, mods completos e cache\\ dedicado.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, false));
             list.Add(MakeRtCard(RT_VICTORY_BOGDY, "VIctory-Bogdy v2.6.0", "VIctory-Bogdy 2.6", "AMD Radeon: menos stutters ≥100ms, barreira noturna anti-flicker, rede pós-hang GPU e cache_bogdy isolado.", "v2.6.0", "AMD / NVIDIA", _bogdyExe, false));
             list.Add(MakeRtCard(RT_LMB, "larp-more-better v0.6.3", "LMB v0.6.3", "Zero shader-replace (tradução nativa v0.6 RT/GI), barreiras FG seguras, suporte nativo hdr-larp v1.4.0 e cache_lmb.", "v0.6.3", "AMD / NVIDIA", _lmbExe, false));
             list.Add(MakeRtCard(RT_KELVAROQ, "Kelvaroq v0.3.1-test.46", "Kelvaroq 0.3.1", "Engine Rust moderna (GPL-3.0) com AMD FPS Fix automático (INDIRECT_GUARD=0), FSR/DLSS/XeSS e cache_kelvaroq isolado.", "0.3.1-test.46", "AMD / NVIDIA / Arc", _kelvaroqExe, false));
@@ -651,15 +652,15 @@ namespace MenyooInstantLauncher
             bool isVodkaRdna = !string.IsNullOrEmpty(_vodkaExe) && _vodkaExe.ToLowerInvariant().Contains("rdna");
             list.Add(MakeRtCard(
                 RT_VODKA,
-                isVodkaRdna ? "VODKA-RDNA v1.4.1" : "VODKA v0.7.7",
-                isVodkaRdna ? "VODKA-RDNA 1.4.1" : "VODKA v0.7.7",
+                isVodkaRdna ? "VODKA-RDNA v1.4.2" : "VODKA v0.7.7",
+                isVodkaRdna ? "VODKA-RDNA 1.4.2" : "VODKA v0.7.7",
                 isVodkaRdna
-                    ? "Build AMD RDNA 2/3/4 (fix RT hang + weapon-draw stutter, FSR/XeSS FG, Even Pacing, cache_vodka)."
+                    ? "Build AMD RDNA 2/3/4 (estável 8h+ sem 0x887A0006, shaders AMD rápidos, pool 40k, FSR 3.1/4, Even Pacing, cache_vodka)."
                     : "NVIDIA DLSS/FG + MFG sm86 (RTX 20/30), Ray Reconstruction, cache_vodka, Even Pacing, F9/F10 e FOV.",
-                isVodkaRdna ? "v1.4.1-rdna" : "v0.7.7",
+                isVodkaRdna ? "v1.4.2-rdna" : "v0.7.7",
                 isVodkaRdna ? "AMD Radeon RDNA" : "NVIDIA / AMD",
                 _vodkaExe,
-                false));
+                _hw.IsAmd && isVodkaRdna));
             list.Add(MakeRtCard(RT_CUSTOM, "Personalizado (.exe)", "Personalizado", "Qualquer executável compatível externo escolhido manualmente.", "Externo", "Qualquer GPU", customPath, false));
 
             return list;
@@ -3033,7 +3034,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("Kelvaroq (AMD/NV/Arc)", "fablinoo/kelvaroq", "v0.3.1-test.46"),
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.7"),
-                Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.1"),
+                Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.4.2"),
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.0"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v1.2.1"),
                 Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.1"),

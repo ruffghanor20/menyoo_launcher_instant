@@ -6,6 +6,15 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.6.0
+
+* **Integração oficial do VODKA-RDNA `v1.4.2` (`VGLALALA/vodka-rdna`):**
+  * Embutido em `bin\runtimes\vodka-rdna\` com os **182 shaders oficiais** (OG VODKA v0.8.1 + 12 shaders AMD RDNA protegidos no binário) e detectado automaticamente em `Downloads\Vodka-RDNA-1.4.2\extracted\vodka.exe`;
+  * Recomendado automaticamente para GPUs **AMD Radeon RDNA 2/3/4** (estável 8h+ sem `0x887A0006`, FSR 3.1 padrão em RX 7000 / FSR 4 em RX 9000, pool de 40k draw records, `LARP_EVEN_PACING=1`, `LARP_COPY_SLAB=1` e `cache_vodka\` isolado);
+  * **Radar Upstream** atualizado para acompanhar `VGLALALA/vodka-rdna` (`v1.4.2`) e `letilav0/VISE` (`v0.9.0`).
+
+---
+
 ## Novidades da v2.5.9
 
 * **Upgrade para VISE v0.9.0 (`ViceHook 0.17.0` com 157 exports + `vise-textures.asi`):**
