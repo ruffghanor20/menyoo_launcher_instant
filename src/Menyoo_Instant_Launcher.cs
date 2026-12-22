@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.6.0";
+        public const string AppVersion = "2.6.1";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -379,10 +379,10 @@ namespace MenyooInstantLauncher
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\larp-amd\larp.exe") == "cache_larp_amd" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\nextena_victory.exe") == "cache_nextena" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\darner.exe") == "cache_darner" &&
-                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Vodka-RDNA-1.4.2\extracted\vodka.exe") == "cache_vodka" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Vodka-RDNA-1.5.0-pre.2\extracted\vodka.exe") == "cache_vodka" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\VIctory-Bogdy-2.6.0\extracted\victory-amd.exe") == "cache_bogdy" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native\kelvaroq-engine.exe") == "cache_kelvaroq" &&
-                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-more-better-0.6.3\extracted\larp-more-better-v0.6.3-universal\bin\larp.exe") == "cache_lmb" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-more-better-0.8.1\LarpMoreBetter-0.8.1\bin\larp.exe") == "cache_lmb" &&
                     LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\lmb\larp.exe") == "cache_lmb";
                 string r8a = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8a\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"../data\"}}");
                 string r8b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8b\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
@@ -1310,9 +1310,9 @@ namespace MenyooInstantLauncher
             if (IsNvidia)
                 return string.Format("Darner v2026.12.12 / VODKA v0.7.7 / LMB v0.6.3 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("VODKA-RDNA v1.4.2 / LarpCity v1.3.1 / LMB v0.6.3 / VIctory-Bogdy v2.6.0 | {0} | FSR 4", console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("VODKA-RDNA v1.4.2 / LarpCity v1.3.1 / LMB v0.6.3 / VIctory-Bogdy v2.6.0 ({0}) | {1} | FSR 3.1/4 Auto", GpuArch, console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 ({0}) | {1} | FSR 3.1/XeSS", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -1524,6 +1524,7 @@ namespace MenyooInstantLauncher
             var candidates = new List<string>();
             if (preferRdna)
             {
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.5.0-pre.2", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.2", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.1", "extracted", "vodka.exe"));
                 candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.0", "extracted", "vodka.exe"));
@@ -1786,7 +1787,7 @@ namespace MenyooInstantLauncher
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
                 "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
                 "larp-amd v4.7.3 (AMD Radeon Dedicado + HDR10)",
-                "VODKA v0.7.7 / VODKA-RDNA v1.4.2 (NVIDIA DLSS/FG + MFG sm86 + AMD RDNA + F9/F10)",
+                "VODKA v0.7.7 / VODKA-RDNA v1.5.0-pre.2 (NVIDIA DLSS/FG + AMD RDNA +33% FPS + XeSS 6x + F9/F10)",
                 "Outro Emulador (Personalizado)...",
                 "VIctory-Bogdy v2.6.0 (AMD Night Barrier + BOGDY_* + cache_bogdy)",
                 "Kelvaroq v0.3.1-test.46 (Rust GPL-3.0 + AMD FPS Fix + cache_kelvaroq)"

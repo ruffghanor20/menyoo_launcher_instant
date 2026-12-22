@@ -6,6 +6,16 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.6.1
+
+* **Mega Atualização de Emuladores, VISE & Mods (21/12/2026):**
+  * **VODKA-RDNA `v1.5.0-pre.2`** (`VGLALALA/vodka-rdna`): novos passes de shader GPU (+33,5% FPS médio em AMD RDNA) + **XeSS Frame Generation 6x** experimental + 182 shaders oficiais embutidos;
+  * **larp-more-better `v0.8.1`** (estável, SHA-256 verificado): reparo de texturas em streaming (12 GB+ VRAM), fix de reflexos cromados/espelhos e sombras `D16_S8`;
+  * **VISE `v0.9.5`** (SHA-256 verificado): `ViceHook.dll` **0.20.0 (201 exports)**, correções de stutters/watch-poll (#378, #387), fallback DualSense sob VODKA, 128 fibras e SMS/contatos nativos;
+  * **Mods atualizados:** **VI-Emotes `v2.0.1`** (fix de travamento de menus no clique + armas nas costas), **hdr-larp `v1.5.0`**, **larp-bot `v1.7.1-beta`**, **Home Sweet Home `v0.4.0`**, **HelpMe `v1.1.0`** e **GTA-6-Webshooters `1.0.5`** *(preservando PandaMart v6.5 + Bolsa Leonida 3D intactos)*.
+
+---
+
 ## Novidades da v2.6.0
 
 * **Integração oficial do VODKA-RDNA `v1.4.2` (`VGLALALA/vodka-rdna`):**

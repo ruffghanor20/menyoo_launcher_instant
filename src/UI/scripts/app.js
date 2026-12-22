@@ -761,9 +761,9 @@
           '<div class="pill-row">' +
             '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.2 (BuckMe $1B)</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
-            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.0</span>' +
-            '<span class="pill ' + (suite.viEmotesInActiveRuntime ? 'ok' : (suite.hasViEmotes ? 'info' : 'warn')) + '">' + I.get(suite.viEmotesInActiveRuntime ? 'check' : 'alert') + ' VI-Emotes v1.2.1</span>' +
-            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.4.0</span>' +
+            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.5</span>' +
+            '<span class="pill ' + (suite.viEmotesInActiveRuntime ? 'ok' : (suite.hasViEmotes ? 'info' : 'warn')) + '">' + I.get(suite.viEmotesInActiveRuntime ? 'check' : 'alert') + ' VI-Emotes v2.0.1</span>' +
+            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.5.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
             '<span class="pill ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + I.get(suite.hasPandaMart ? 'check' : 'alert') + ' PandaMart v6.5</span>' +
           '</div>' +
@@ -771,7 +771,7 @@
             '<button class="btn" id="btnModMarket" type="button"' + (!suite.hasMarketEmpireApp ? ' disabled' : '') + '>' + I.get('chart') + ' Abrir MarketEmpire v3.2</button>' +
             '<button class="btn" id="btnModRadio" type="button"' + (!suite.hasMediaRadioApp ? ' disabled' : '') + '>' + I.get('radio') + ' Abrir MediaRadio</button>' +
             '<button class="btn" id="btnModIcons" type="button"' + (!suite.hasIcons ? ' disabled' : '') + '>' + I.get('gamepad') + ' Instalar Ícones Controle</button>' +
-            '<button class="btn" id="btnInstallViEmotes" type="button">' + I.get('download') + ' ' + (suite.viEmotesInActiveRuntime ? 'Sincronizar VI-Emotes v1.2.1' : 'Instalar VI-Emotes v1.2.1') + '</button>' +
+            '<button class="btn" id="btnInstallViEmotes" type="button">' + I.get('download') + ' ' + (suite.viEmotesInActiveRuntime ? 'Sincronizar VI-Emotes v2.0.1' : 'Instalar VI-Emotes v2.0.1') + '</button>' +
           '</div>' +
         '</article>' +
 
@@ -782,9 +782,9 @@
             '<div><b>Larp / VODKA:</b> <span class="mono">F10</span> Menu Gráfico · <span class="mono">F9</span> HUD FPS/VRAM</div>' +
             '<div><b>Kerosene / VISE:</b> <span class="mono">F4</span> · <span class="mono">RB+Esq</span> (Kerosene) / <span class="mono">L1+Dir</span> (VISE)</div>' +
             '<div><b>MarketEmpire v3.2:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas (BuckMe $1B)</div>' +
-            '<div><b>VI-Emotes v1.2.1:</b> Segurar <span class="mono">B</span> ou <span class="mono">D-Pad Esq</span> · <span class="mono">Y / Triângulo</span> Party Mode</div>' +
-            '<div><b>Webshooters 1.0.3:</b> <span class="mono">LB + D-Pad Dir</span> (ou <span class="mono">F8</span>) · Segurar <span class="mono">RT / Botão Esq</span> para lançar teia</div>' +
-            '<div><b>Home Sweet Home v0.3.0:</b> <span class="mono">Ctrl+Shift+F8</span> ativar · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
+            '<div><b>VI-Emotes v2.0.1:</b> Segurar <span class="mono">B</span> ou <span class="mono">D-Pad Esq</span> · <span class="mono">Y / Triângulo</span> Party Mode</div>' +
+            '<div><b>Webshooters 1.0.5:</b> <span class="mono">LB + D-Pad Dir</span> (ou <span class="mono">F8</span>) · Segurar <span class="mono">RT / Botão Esq</span> para lançar teia</div>' +
+            '<div><b>Home Sweet Home v0.4.0:</b> <span class="mono">Ctrl+Shift+F8</span> ativar · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
             '<div><b>Leonida Patrol / Fight Club VI / HelpMe:</b> Polícia <span class="mono">Alt+P</span> (<span class="mono">LB+Baixo</span>) · Clubes após 22h · Contato <span class="mono">911</span></div>' +
             '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
@@ -893,8 +893,8 @@
     }
     return '<article class="card span-12">' +
       '<div class="card-head">' +
-        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.5.9 — 8 Mods Integrados)</h2>' +
-        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.0 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.6.1 — 8 Mods Integrados)</h2>' +
+        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.5 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
         '<span class="pill small ' + badgeCls + '">' + I.get(installedCount >= totalCount ? 'check' : 'alert') + ' ' + installedCount + '/' + totalCount + ' Instalados</span>' +
       '</div>' +
       '<div class="choice-grid mt-12">' + pillsHtml + '</div>' +
