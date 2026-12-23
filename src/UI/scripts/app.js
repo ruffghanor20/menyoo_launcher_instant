@@ -872,33 +872,63 @@
         toast('Backup do save criado: ' + (r.backupName || 'OK'), 'ok');
       }).catch(showErr);
     };
+    var cmToggles = root.querySelectorAll('[data-cm-toggle]');
+    for (var ci = 0; ci < cmToggles.length; ci++) {
+      cmToggles[ci].onclick = function () {
+        var el = this;
+        var modId = el.getAttribute('data-cm-toggle');
+        var curOn = el.getAttribute('data-cm-enabled') === '1';
+        var nextOn = !curOn;
+        el.disabled = true;
+        B.call('mods.toggleCommunity', { id: modId, enabled: nextOn }, 30000).then(function (r) {
+          if (r && r.suite) st.suite = r.suite;
+          toast((r && r.message) ? r.message : (nextOn ? 'Mod ativado.' : 'Mod desativado.'), 'ok');
+          renderMods();
+        }).catch(function (e) {
+          el.disabled = false;
+          showErr(e);
+        });
+      };
+    }
     wireFootballAndStreamControls(root);
   }
 
   function buildCommunityModsCardHtml(cm) {
-    var data = cm || { installedCount: 0, totalCount: 11, items: [] };
+    var data = cm || { enabledCount: 0, installedCount: 0, totalCount: 12, items: [] };
     var items = Array.isArray(data.items) ? data.items : [];
+    var enabledCount = typeof data.enabledCount === 'number' ? data.enabledCount : (data.installedCount || 0);
     var installedCount = data.installedCount || 0;
-    var totalCount = data.totalCount || items.length || 11;
-    var badgeCls = installedCount >= totalCount ? 'ok' : (installedCount > 0 ? 'info' : 'warn');
+    var totalCount = data.totalCount || items.length || 12;
+    var badgeCls = enabledCount >= totalCount ? 'ok' : (enabledCount > 0 ? 'info' : 'warn');
     var pillsHtml = '';
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
-      var ok = !!it.installed;
+      var installed = !!it.installed;
+      var enabled = (typeof it.enabled === 'boolean') ? it.enabled : installed;
+      var state = it.state || (enabled ? 'enabled' : (installed ? 'disabled' : 'missing'));
+      var pillCls = state === 'enabled' ? 'ok' : (state === 'disabled' ? 'info' : 'warn');
+      var pillIcon = state === 'enabled' ? 'check' : 'alert';
+      var pillTxt = state === 'enabled' ? ' Ativo' : (state === 'disabled' ? ' Desativado' : ' Ausente');
+      var ctrlHtml = installed
+        ? '<button type="button" class="switch' + (enabled ? ' on' : '') + '" role="switch" aria-checked="' + (enabled ? 'true' : 'false') + '" aria-label="' + esc((enabled ? 'Desativar ' : 'Ativar ') + it.name) + '" data-cm-toggle="' + esc(it.id) + '" data-cm-enabled="' + (enabled ? '1' : '0') + '"></button>'
+        : '<span class="pill small warn">' + I.get('alert') + ' Ausente</span>';
       pillsHtml +=
-        '<div class="choice-card' + (ok ? ' active' : '') + '" style="cursor:default;pointer-events:none;padding:10px 12px">' +
-          '<div class="choice-card-top">' +
+        '<div class="choice-card' + (enabled ? ' active' : '') + '" style="cursor:default;padding:10px 12px' + (state === 'disabled' ? ';opacity:0.78' : '') + '">' +
+          '<div class="choice-card-top" style="gap:8px">' +
             '<span class="choice-card-title" style="font-size:13px">' + esc(it.name) + ' <span class="mono muted" style="font-size:11px">' + esc(it.version) + '</span></span>' +
-            '<span class="pill small ' + (ok ? 'ok' : 'warn') + '">' + I.get(ok ? 'check' : 'alert') + (ok ? ' Ativo' : ' Ausente') + '</span>' +
+            '<div style="display:flex;align-items:center;gap:8px">' +
+              (installed ? '<span class="pill small ' + pillCls + '">' + I.get(pillIcon) + pillTxt + '</span>' : '') +
+              ctrlHtml +
+            '</div>' +
           '</div>' +
           '<div class="small muted" style="margin-top:4px">' + esc(it.trigger) + ' · <span class="mono">' + esc(it.kind) + '</span></div>' +
         '</div>';
     }
     return '<article class="card span-12">' +
       '<div class="card-head">' +
-        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.7.0 — 11 Mods Integrados)</h2>' +
-        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.8 <code>plugins\\</code> + <code>scripts\\</code> ou Clancy <code>mods\\vise\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
-        '<span class="pill small ' + badgeCls + '">' + I.get(installedCount >= totalCount ? 'check' : 'alert') + ' ' + installedCount + '/' + totalCount + ' Instalados</span>' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Gerenciador de Mods — Pack Comunidade GTA VI (v2.7.1)</h2>' +
+        '<div class="small muted">Ative ou desative cada mod individualmente (reversível via <code>.disabled</code> e sincronizado entre VODKA-RDNA, Clancy, LMB e Larp com o jogo fechado).</div></div>' +
+        '<span class="pill small ' + badgeCls + '">' + I.get(enabledCount > 0 ? 'check' : 'alert') + ' ' + enabledCount + '/' + installedCount + ' Ativos (' + totalCount + ' total)</span>' +
       '</div>' +
       '<div class="choice-grid mt-12">' + pillsHtml + '</div>' +
       '<div class="notice info mt-12">' + I.get('alert') +

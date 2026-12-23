@@ -813,18 +813,137 @@ namespace MenyooInstantLauncher
             return runtimeDir ?? "";
         }
 
-        public static Dictionary<string, object> DetectCommunityMods(string runtimeDir, string nativeModsDir)
+        private sealed class CommunityModSpec
+        {
+            public string Id;
+            public string Name;
+            public string Version;
+            public string Repo;
+            public string Kind;
+            public string Trigger;
+            // Each entry: Item1 = scope ("vise" or "mods"), Item2 = relative path from that root
+            public Tuple<string, string>[] Files;
+            // Primary files required to consider the mod active (subset of Files; if empty, all Files)
+            public Tuple<string, string>[] PrimaryFiles;
+        }
+
+        private static readonly CommunityModSpec[] CommunityModSpecs = new[]
+        {
+            new CommunityModSpec
+            {
+                Id = "focusLoot", Name = "FocusLoot", Version = "v3.1.3-test", Repo = "blakceyes/FocusLoot",
+                Kind = "VISE/ViceHook ASI", Trigger = "WallQuery 20m + Foco",
+                Files = new[] { Tuple.Create("vise", @"plugins\FocusLoot.asi") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"plugins\FocusLoot.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "larpBot", Name = "larp-bot", Version = "v1.7.1-beta", Repo = "YeokiNoewChi/larp-bot",
+                Kind = "VISE Luau", Trigger = "Tracker Hack + Clima Vivo",
+                Files = new[] { Tuple.Create("vise", @"scripts\tracker_hack.luau"), Tuple.Create("vise", @"scripts\living_weather.luau") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\tracker_hack.luau") }
+            },
+            new CommunityModSpec
+            {
+                Id = "homeSweetHome", Name = "Home Sweet Home", Version = "v0.4.1", Repo = "sjackp/Home-Sweet-Home",
+                Kind = "Native DLL", Trigger = "Ctrl+Shift+F8 / F12",
+                Files = new[] { Tuple.Create("mods", "HomeSweetHome.dll") },
+                PrimaryFiles = new[] { Tuple.Create("mods", "HomeSweetHome.dll") }
+            },
+            new CommunityModSpec
+            {
+                Id = "fishMarket", Name = "Fish Market", Version = "v1.1.0", Repo = "dalthran/fish-market-simple",
+                Kind = "VISE ASI", Trigger = "Pesca e venda em 64 mercados",
+                Files = new[] { Tuple.Create("vise", @"plugins\fish-market.asi") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"plugins\fish-market.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "webShooters", Name = "GTA-6-Webshooters", Version = "1.0.5", Repo = "dreddsy/GTA-6-Webshooters",
+                Kind = "VISE Luau + Overlay RPF", Trigger = "F8 / LB+Dir + RT (Teia)",
+                Files = new[] { Tuple.Create("vise", @"scripts\web_swing.luau") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\web_swing.luau") }
+            },
+            new CommunityModSpec
+            {
+                Id = "helpMe", Name = "HelpMe 911", Version = "v1.1.0", Repo = "keiranross/HelpMe",
+                Kind = "VISE Luau", Trigger = "Contato 911 no Celular",
+                Files = new[] { Tuple.Create("vise", @"scripts\helpme.luau") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\helpme.luau") }
+            },
+            new CommunityModSpec
+            {
+                Id = "fightClub", Name = "Fight Club VI", Version = "v0.3.13-beta", Repo = "eyedeuh/Fight-Club-VI",
+                Kind = "Native DLL", Trigger = "3 Clubes após 22h (Abel)",
+                Files = new[] { Tuple.Create("mods", "fight_club.dll") },
+                PrimaryFiles = new[] { Tuple.Create("mods", "fight_club.dll") }
+            },
+            new CommunityModSpec
+            {
+                Id = "leonidaPatrol", Name = "Leonida Patrol", Version = "v1.1.13", Repo = "Winty-Fresh/leonida-patrol-reup",
+                Kind = "VISE ASI + Luau", Trigger = "Alt+P / LB+Baixo (Polícia)",
+                Files = new[]
+                {
+                    Tuple.Create("vise", @"scripts\leonida_patrol.luau"),
+                    Tuple.Create("vise", @"plugins\leonida_native.asi"),
+                    Tuple.Create("vise", @"plugins\leonida_rs.asi"),
+                    Tuple.Create("vise", @"plugins\leonida_ui.asi")
+                },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\leonida_patrol.luau"), Tuple.Create("vise", @"plugins\leonida_native.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "spotifyRadio", Name = "Spotify Radio Nativo", Version = "v0.3.4-rc.2", Repo = "c4k3ss/GTA-VI-Spotify-Radio",
+                Kind = "Native ASI (mods\\)", Trigger = "Roda de Rádio · D-Pad Esq + B/X",
+                Files = new[] { Tuple.Create("mods", "vi_radio.asi"), Tuple.Create("vise", @"plugins\vi_radio.asi") },
+                PrimaryFiles = new[] { Tuple.Create("mods", "vi_radio.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "theContractor", Name = "The Contractor", Version = "v2.0-beta.9.1", Repo = "ZazaTsar/the-contractor",
+                Kind = "VISE ASI + Luau", Trigger = "Celular / RB / Q (Contratos & Disfarces)",
+                Files = new[]
+                {
+                    Tuple.Create("vise", @"scripts\contractor.luau"),
+                    Tuple.Create("vise", @"scripts\contractor_cover.luau"),
+                    Tuple.Create("vise", @"scripts\contractor_moves.luau"),
+                    Tuple.Create("vise", @"plugins\contractor-dress.asi"),
+                    Tuple.Create("vise", @"plugins\contractor-helper.dll"),
+                    Tuple.Create("vise", @"plugins\contractor-pay.asi"),
+                    Tuple.Create("vise", @"plugins\contractor-prone.asi")
+                },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\contractor.luau"), Tuple.Create("vise", @"plugins\contractor-pay.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "enrageVi", Name = "enRAGE VI (Nêmesis)", Version = "v0.1.0-alpha.6", Repo = "peva3/enrage-vi",
+                Kind = "VISE Luau + phone-kit v0.3.0", Trigger = "App GRUDGE + Recrutas · F9 Provocar",
+                Files = new[]
+                {
+                    Tuple.Create("vise", @"scripts\enrage_vi.luau"),
+                    Tuple.Create("vise", @"scripts\phone_kit_runtime.luau"),
+                    Tuple.Create("vise", @"plugins\phone-kit.asi")
+                },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\enrage_vi.luau"), Tuple.Create("vise", @"plugins\phone-kit.asi") }
+            },
+            new CommunityModSpec
+            {
+                Id = "viEmotes", Name = "VI-Emotes", Version = "v2.0.1", Repo = "skicarver522/VI-Emotes",
+                Kind = "VISE ASI + Luau", Trigger = "Segurar B / D-Pad Esq · Y Party Mode",
+                Files = new[] { Tuple.Create("vise", @"scripts\vi_emotes.luau"), Tuple.Create("vise", @"plugins\vi-emotes-pose.asi") },
+                PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\vi_emotes.luau"), Tuple.Create("vise", @"plugins\vi-emotes-pose.asi") }
+            }
+        };
+
+        private static List<string> CollectViseRoots(string runtimeDir, string nativeModsDir)
         {
             string rt = runtimeDir ?? "";
             string nm = nativeModsDir ?? "";
-
-            // Resolve VISE plugins/scripts across both standard runtimeDir AND Clancy's <clancyRoot>\mods\vise\
             var viseRoots = new List<string>();
-            if (!string.IsNullOrEmpty(rt)) viseRoots.Add(rt);
             if (!string.IsNullOrEmpty(nm))
             {
                 string nmVise = Path.Combine(nm, "vise");
-                if (!viseRoots.Contains(nmVise)) viseRoots.Add(nmVise);
+                if (Directory.Exists(nmVise)) viseRoots.Add(nmVise);
             }
             if (!string.IsNullOrEmpty(rt))
             {
@@ -835,68 +954,222 @@ namespace MenyooInstantLauncher
                     if (!string.IsNullOrEmpty(parent))
                     {
                         string clancyVise = Path.Combine(parent, "mods", "vise");
-                        if (!viseRoots.Contains(clancyVise)) viseRoots.Add(clancyVise);
+                        if (Directory.Exists(clancyVise) && !viseRoots.Contains(clancyVise)) viseRoots.Add(clancyVise);
                     }
                 }
+                if (!viseRoots.Contains(rt)) viseRoots.Add(rt);
             }
+            return viseRoots;
+        }
 
-            Func<string, string, bool> hasViseFile = (subFolder, fileName) =>
+        private static List<string> CollectNativeModsRoots(string runtimeDir, string nativeModsDir)
+        {
+            var roots = new List<string>();
+            if (!string.IsNullOrEmpty(nativeModsDir)) roots.Add(nativeModsDir);
+            if (!string.IsNullOrEmpty(runtimeDir))
             {
-                foreach (string vr in viseRoots)
+                string sub = Path.Combine(runtimeDir, "mods");
+                if (!roots.Contains(sub)) roots.Add(sub);
+            }
+            return roots;
+        }
+
+        public static Dictionary<string, object> DetectCommunityMods(string runtimeDir, string nativeModsDir)
+        {
+            string rt = runtimeDir ?? "";
+            string nm = nativeModsDir ?? "";
+            var viseRoots = CollectViseRoots(rt, nm);
+            var modRoots = CollectNativeModsRoots(rt, nm);
+
+            Func<string, string, bool, bool> hasSpecFile = (scope, relPath, checkDisabled) =>
+            {
+                string suffix = checkDisabled ? ".disabled" : "";
+                var list = scope == "mods" ? modRoots : viseRoots;
+                foreach (string root in list)
                 {
-                    if (!string.IsNullOrEmpty(vr) && File.Exists(Path.Combine(vr, subFolder, fileName)))
+                    if (!string.IsNullOrEmpty(root) && File.Exists(Path.Combine(root, relPath + suffix)))
                         return true;
                 }
                 return false;
             };
 
-            bool hasFocusLoot = hasViseFile("plugins", "FocusLoot.asi");
-            bool hasLarpBot = hasViseFile("scripts", "tracker_hack.luau");
-            bool hasHomeSweetHome = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "HomeSweetHome.dll"))) ||
-                                    (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "HomeSweetHome.dll")));
-            bool hasFishMarket = hasViseFile("plugins", "fish-market.asi");
-            bool hasWebShooters = hasViseFile("scripts", "web_swing.luau");
-            bool hasHelpMe = hasViseFile("scripts", "helpme.luau");
-            bool hasFightClub = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "fight_club.dll"))) ||
-                                (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "fight_club.dll")));
-            bool hasLeonidaPatrol = hasViseFile("plugins", "leonida_native.asi") &&
-                                    hasViseFile("scripts", "leonida_patrol.luau");
-            bool hasSpotifyRadio = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "vi_radio.asi"))) ||
-                                   (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "vi_radio.asi"))) ||
-                                   hasViseFile("plugins", "vi_radio.asi");
-            bool hasTheContractor = hasViseFile("scripts", "contractor.luau") &&
-                                    hasViseFile("plugins", "contractor-pay.asi");
-            bool hasEnrageVi = hasViseFile("scripts", "enrage_vi.luau") &&
-                               hasViseFile("plugins", "phone-kit.asi");
+            var items = new List<Dictionary<string, object>>(CommunityModSpecs.Length);
+            int enabledCount = 0;
+            int installedCount = 0;
 
-            var items = new List<Dictionary<string, object>>
+            foreach (var spec in CommunityModSpecs)
             {
-                new Dictionary<string, object> { { "id", "focusLoot" }, { "name", "FocusLoot" }, { "version", "v3.1.3-test" }, { "repo", "blakceyes/FocusLoot" }, { "kind", "VISE/ViceHook ASI" }, { "trigger", "WallQuery 20m + Foco" }, { "installed", hasFocusLoot } },
-                new Dictionary<string, object> { { "id", "larpBot" }, { "name", "larp-bot" }, { "version", "v1.7.1-beta" }, { "repo", "YeokiNoewChi/larp-bot" }, { "kind", "VISE Luau" }, { "trigger", "Tracker Hack + Clima Vivo" }, { "installed", hasLarpBot } },
-                new Dictionary<string, object> { { "id", "homeSweetHome" }, { "name", "Home Sweet Home" }, { "version", "v0.4.1" }, { "repo", "sjackp/Home-Sweet-Home" }, { "kind", "Native DLL" }, { "trigger", "Ctrl+Shift+F8 / F12" }, { "installed", hasHomeSweetHome } },
-                new Dictionary<string, object> { { "id", "fishMarket" }, { "name", "Fish Market" }, { "version", "v1.1.0" }, { "repo", "dalthran/fish-market-simple" }, { "kind", "VISE ASI" }, { "trigger", "Pesca e venda em 64 mercados" }, { "installed", hasFishMarket } },
-                new Dictionary<string, object> { { "id", "webShooters" }, { "name", "GTA-6-Webshooters" }, { "version", "1.0.5" }, { "repo", "dreddsy/GTA-6-Webshooters" }, { "kind", "VISE Luau + Overlay RPF" }, { "trigger", "F8 / LB+Dir + RT (Teia)" }, { "installed", hasWebShooters } },
-                new Dictionary<string, object> { { "id", "helpMe" }, { "name", "HelpMe 911" }, { "version", "v1.1.0" }, { "repo", "keiranross/HelpMe" }, { "kind", "VISE Luau" }, { "trigger", "Contato 911 no Celular" }, { "installed", hasHelpMe } },
-                new Dictionary<string, object> { { "id", "fightClub" }, { "name", "Fight Club VI" }, { "version", "v0.3.13-beta" }, { "repo", "eyedeuh/Fight-Club-VI" }, { "kind", "Native DLL" }, { "trigger", "3 Clubes após 22h (Abel)" }, { "installed", hasFightClub } },
-                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.13" }, { "repo", "Winty-Fresh/leonida-patrol-reup" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Alt+P / LB+Baixo (Polícia)" }, { "installed", hasLeonidaPatrol } },
-                new Dictionary<string, object> { { "id", "spotifyRadio" }, { "name", "Spotify Radio Nativo" }, { "version", "v0.3.4-rc.2" }, { "repo", "c4k3ss/GTA-VI-Spotify-Radio" }, { "kind", "Native ASI (mods\\)" }, { "trigger", "Roda de Rádio · D-Pad Esq + B/X" }, { "installed", hasSpotifyRadio } },
-                new Dictionary<string, object> { { "id", "theContractor" }, { "name", "The Contractor" }, { "version", "v2.0-beta.9.1" }, { "repo", "ZazaTsar/the-contractor" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Celular / RB / Q (Contratos & Disfarces)" }, { "installed", hasTheContractor } },
-                new Dictionary<string, object> { { "id", "enrageVi" }, { "name", "enRAGE VI (Nêmesis)" }, { "version", "v0.1.0-alpha.6" }, { "repo", "peva3/enrage-vi" }, { "kind", "VISE Luau + phone-kit v0.3.0" }, { "trigger", "App GRUDGE + Recrutas · F9 Provocar" }, { "installed", hasEnrageVi } }
-            };
+                bool allActive = true;
+                bool anyPresent = false;
+                if (spec.Id == "spotifyRadio")
+                {
+                    bool actMods = hasSpecFile("mods", "vi_radio.asi", false);
+                    bool actPlug = hasSpecFile("vise", @"plugins\vi_radio.asi", false);
+                    bool disMods = hasSpecFile("mods", "vi_radio.asi", true);
+                    bool disPlug = hasSpecFile("vise", @"plugins\vi_radio.asi", true);
+                    allActive = actMods || actPlug;
+                    anyPresent = allActive || disMods || disPlug;
+                }
+                else
+                {
+                    var primaries = (spec.PrimaryFiles != null && spec.PrimaryFiles.Length > 0) ? spec.PrimaryFiles : spec.Files;
+                    foreach (var pf in primaries)
+                    {
+                        bool act = hasSpecFile(pf.Item1, pf.Item2, false);
+                        bool dis = hasSpecFile(pf.Item1, pf.Item2, true);
+                        if (!act) allActive = false;
+                        if (act || dis) anyPresent = true;
+                    }
+                }
 
-            int count = 0;
-            foreach (var it in items)
-            {
-                if ((bool)it["installed"]) count++;
+                string state = allActive ? "enabled" : (anyPresent ? "disabled" : "missing");
+                if (allActive) enabledCount++;
+                if (anyPresent) installedCount++;
+
+                items.Add(new Dictionary<string, object>
+                {
+                    { "id", spec.Id },
+                    { "name", spec.Name },
+                    { "version", spec.Version },
+                    { "repo", spec.Repo },
+                    { "kind", spec.Kind },
+                    { "trigger", spec.Trigger },
+                    { "installed", anyPresent },
+                    { "enabled", allActive },
+                    { "state", state }
+                });
             }
 
             return new Dictionary<string, object>
             {
-                { "installedCount", count },
+                { "enabledCount", enabledCount },
+                { "installedCount", installedCount },
                 { "totalCount", items.Count },
                 { "runtimeDir", rt },
                 { "nativeModsDir", nm },
                 { "items", items }
+            };
+        }
+
+        public static bool ToggleCommunityModInDirs(string modId, bool enable, string runtimeDir, string nativeModsDir)
+        {
+            CommunityModSpec spec = null;
+            foreach (var s in CommunityModSpecs)
+            {
+                if (string.Equals(s.Id, modId, StringComparison.Ordinal)) { spec = s; break; }
+            }
+            if (spec == null)
+                throw new ArgumentException("Mod desconhecido: " + (modId ?? ""));
+
+            var viseRoots = CollectViseRoots(runtimeDir, nativeModsDir);
+            var modRoots = CollectNativeModsRoots(runtimeDir, nativeModsDir);
+            bool touched = false;
+
+            foreach (var f in spec.Files)
+            {
+                var roots = f.Item1 == "mods" ? modRoots : viseRoots;
+                foreach (string root in roots)
+                {
+                    if (string.IsNullOrEmpty(root)) continue;
+                    string act = Path.Combine(root, f.Item2);
+                    string dis = act + ".disabled";
+                    if (enable)
+                    {
+                        if (!File.Exists(act) && File.Exists(dis))
+                        {
+                            File.Move(dis, act);
+                            touched = true;
+                        }
+                        else if (File.Exists(act))
+                        {
+                            touched = true;
+                        }
+                    }
+                    else
+                    {
+                        if (File.Exists(act))
+                        {
+                            if (File.Exists(dis)) File.Delete(dis);
+                            File.Move(act, dis);
+                            touched = true;
+                        }
+                        else if (File.Exists(dis))
+                        {
+                            touched = true;
+                        }
+                    }
+                }
+            }
+            return touched;
+        }
+
+        public Dictionary<string, object> ToggleCommunityMod(string modId, bool enable)
+        {
+            // Refuse toggling while game/emulator holds locks on .dll/.asi files
+            foreach (string procName in new[] { "vodka", "clancy", "larp", "game_scarlett_master" })
+            {
+                try
+                {
+                    if (Process.GetProcessesByName(procName).Length > 0)
+                        throw new InvalidOperationException("Feche o jogo antes de ativar ou desativar mods.");
+                }
+                catch (InvalidOperationException) { throw; }
+                catch { }
+            }
+
+            CommunityModSpec spec = null;
+            foreach (var s in CommunityModSpecs)
+            {
+                if (string.Equals(s.Id, modId, StringComparison.Ordinal)) { spec = s; break; }
+            }
+            if (spec == null)
+                throw new ArgumentException("Mod desconhecido: " + (modId ?? ""));
+
+            // Apply consistently across active emulator + all detected user emulators (VODKA-RDNA, Clancy, LMB, Larp)
+            var targets = new List<Tuple<string, string>>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Action<string, bool> addExeTarget = (exePath, isLarpFamily) =>
+            {
+                if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return;
+                string rDir = Path.GetDirectoryName(exePath) ?? "";
+                if (string.IsNullOrEmpty(rDir) || !seen.Add(rDir)) return;
+                string nmDir = ResolveNativeModsDir(rDir, _rootDir, isLarpFamily);
+                targets.Add(Tuple.Create(rDir, nmDir));
+            };
+
+            bool d, n, l;
+            addExeTarget(ResolveRuntimeExe(out d, out n, out l), l);
+            addExeTarget(_vodkaExe, true);
+            addExeTarget(_clancyExe, true);
+            addExeTarget(_lmbExe, true);
+            addExeTarget(_larpCityExe, true);
+
+            int synced = 0;
+            foreach (var t in targets)
+            {
+                try
+                {
+                    if (ToggleCommunityModInDirs(modId, enable, t.Item1, t.Item2)) synced++;
+                }
+                catch (IOException)
+                {
+                    throw new InvalidOperationException("Arquivo em uso ao alterar " + spec.Name + ". Feche o jogo e tente novamente.");
+                }
+            }
+
+            if (synced == 0)
+                throw new InvalidOperationException(spec.Name + " não foi encontrado nos emuladores instalados.");
+
+            string msg = spec.Name + (enable ? " ativado" : " desativado") + " em " + synced + " emulador(es).";
+            EmitLog("[Mods] " + msg);
+            return new Dictionary<string, object>
+            {
+                { "ok", true },
+                { "id", spec.Id },
+                { "enabled", enable },
+                { "syncedEmulators", synced },
+                { "message", msg },
+                { "suite", GetSuiteStatus() }
             };
         }
 

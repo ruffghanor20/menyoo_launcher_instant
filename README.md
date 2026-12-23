@@ -6,6 +6,15 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.7.1
+
+* **Gerenciador Individual de Mods (Ativar / Desativar com 1 clique):**
+  * Cada um dos **12 mods** do Pack Comunidade (`FocusLoot`, `larp-bot`, `Home Sweet Home`, `Fish Market`, `Webshooters`, `HelpMe 911`, `Fight Club VI`, `Leonida Patrol`, `Spotify Radio Nativo`, `The Contractor`, `enRAGE VI / Nêmesis` e `VI-Emotes`) agora tem seu próprio switch **Ativar / Desativar** na aba **Mods & Suite**;
+  * A alternância é **100% reversível** via `.disabled`, sincronizada automaticamente entre `VODKA-RDNA`, `Clancy v2.0.1`, `LMB v0.8.1` e `Larp`, e bloqueada com aviso amigável caso o jogo esteja aberto;
+  * Nova operação segura `mods.toggleCommunity` no `BridgeRouter` (allowlist estrita de IDs) e novo self-test `CommunityMods.ToggleEnableDisableRoundTrip` (`22/22` self-tests).
+
+---
+
 ## Novidades da v2.7.0
 
 * **Integração oficial do Clancy `v2.0.1` (`ka1qux/clancy-larp`):**

@@ -28,6 +28,7 @@ namespace MenyooInstantLauncher
             "mods.save",
             "mods.installPandaMart",
             "mods.installViEmotes",
+            "mods.toggleCommunity",
             "suite.launch",
             "saves.list",
             "saves.import",
@@ -355,6 +356,10 @@ namespace MenyooInstantLauncher
                     return _svc.InstallPandaMartV6();
                 case "mods.installViEmotes":
                     return _svc.InstallViEmotes();
+                case "mods.toggleCommunity":
+                    return _svc.ToggleCommunityMod(
+                        LauncherService.GetStr(payload, "id", ""),
+                        LauncherService.GetBool(payload, "enabled", false));
                 case "config.auto":
                     return new Dictionary<string, object> { { "config", _svc.ApplyAutoConfig() } };
                 case "graphics.load":

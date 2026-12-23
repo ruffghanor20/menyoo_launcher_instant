@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.7.0";
+        public const string AppVersion = "2.7.1";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -534,7 +534,7 @@ namespace MenyooInstantLauncher
                 bool emInstalled = emCount == 3 && LauncherService.IsViEmotesInstalledInDir(emRt);
                 check("VIEmotes.ExtractVerifyAndDetect", emInstalled, "count=" + emCount + " detected=" + LauncherService.IsViEmotesInstalledInDir(emRt));
 
-                // 16. Community Mods Pack v2.7.0 detection (11 mods across standard VISE plugins/scripts + Clancy mods\vise\ + native /mods)
+                // 16. Community Mods Pack v2.7.1 detection (12 mods across standard VISE plugins/scripts + Clancy mods\vise\ + native /mods)
                 string cmRtRoot = Path.Combine(tempRoot, "cm_larp");
                 string cmRtBin = Path.Combine(cmRtRoot, "bin");
                 string cmRtMods = Path.Combine(cmRtRoot, "mods");
@@ -555,6 +555,8 @@ namespace MenyooInstantLauncher
                 File.WriteAllText(Path.Combine(cmRtBin, "plugins", "contractor-pay.asi"), "MZ");
                 File.WriteAllText(Path.Combine(cmRtBin, "scripts", "enrage_vi.luau"), "-- ev");
                 File.WriteAllText(Path.Combine(cmRtBin, "plugins", "phone-kit.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "vi_emotes.luau"), "-- ve");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "vi-emotes-pose.asi"), "MZ");
 
                 string cmClancyRoot = Path.Combine(tempRoot, "cm_clancy");
                 string cmClancyBin = Path.Combine(cmClancyRoot, "bin");
@@ -577,15 +579,34 @@ namespace MenyooInstantLauncher
                 File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "contractor-pay.asi"), "MZ");
                 File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "enrage_vi.luau"), "-- ev");
                 File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "phone-kit.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "vi_emotes.luau"), "-- ve");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "vi-emotes-pose.asi"), "MZ");
 
                 var cmAll = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
                 var cmClancy = LauncherService.DetectCommunityMods(cmClancyBin, cmClancyMods);
                 var cmEmpty = LauncherService.DetectCommunityMods(Path.Combine(tempRoot, "missing_rt"), Path.Combine(tempRoot, "missing_mods"));
                 check("CommunityMods.DetectInstalledPack",
-                    Convert.ToInt32(cmAll["installedCount"]) == 11 && Convert.ToInt32(cmAll["totalCount"]) == 11 &&
-                    Convert.ToInt32(cmClancy["installedCount"]) == 11 && Convert.ToInt32(cmClancy["totalCount"]) == 11 &&
+                    Convert.ToInt32(cmAll["enabledCount"]) == 12 && Convert.ToInt32(cmAll["installedCount"]) == 12 && Convert.ToInt32(cmAll["totalCount"]) == 12 &&
+                    Convert.ToInt32(cmClancy["enabledCount"]) == 12 && Convert.ToInt32(cmClancy["installedCount"]) == 12 && Convert.ToInt32(cmClancy["totalCount"]) == 12 &&
                     Convert.ToInt32(cmEmpty["installedCount"]) == 0,
-                    "all=" + cmAll["installedCount"] + "/" + cmAll["totalCount"] + " clancy=" + cmClancy["installedCount"] + "/" + cmClancy["totalCount"] + " empty=" + cmEmpty["installedCount"]);
+                    "all=" + cmAll["enabledCount"] + "/" + cmAll["totalCount"] + " clancy=" + cmClancy["enabledCount"] + "/" + cmClancy["totalCount"] + " empty=" + cmEmpty["installedCount"]);
+
+                // 16b. Community Mods per-mod toggle OFF -> .disabled -> ON round-trip + unknown ID rejection
+                bool offOk = LauncherService.ToggleCommunityModInDirs("enrageVi", false, cmRtBin, cmRtMods) &&
+                             LauncherService.ToggleCommunityModInDirs("leonidaPatrol", false, cmClancyBin, cmClancyMods);
+                var cmAfterOff = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                var cmClancyOff = LauncherService.DetectCommunityMods(cmClancyBin, cmClancyMods);
+                bool onOk = LauncherService.ToggleCommunityModInDirs("enrageVi", true, cmRtBin, cmRtMods) &&
+                            LauncherService.ToggleCommunityModInDirs("leonidaPatrol", true, cmClancyBin, cmClancyMods);
+                var cmAfterOn = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                bool badIdRejected = false;
+                try { LauncherService.ToggleCommunityModInDirs("../evil", false, cmRtBin, cmRtMods); } catch (ArgumentException) { badIdRejected = true; }
+                check("CommunityMods.ToggleEnableDisableRoundTrip",
+                    offOk && onOk && badIdRejected &&
+                    Convert.ToInt32(cmAfterOff["enabledCount"]) == 11 && Convert.ToInt32(cmAfterOff["installedCount"]) == 12 &&
+                    Convert.ToInt32(cmClancyOff["enabledCount"]) == 11 && Convert.ToInt32(cmClancyOff["installedCount"]) == 12 &&
+                    Convert.ToInt32(cmAfterOn["enabledCount"]) == 12,
+                    "off=" + cmAfterOff["enabledCount"] + "/" + cmAfterOff["installedCount"] + " clancyOff=" + cmClancyOff["enabledCount"] + " on=" + cmAfterOn["enabledCount"] + " badId=" + badIdRejected);
 
                 // 17. GitHubUpdater No-API redirect + Atom parsers (immune to 60 req/h REST API 403 rate limit)
                 string parsed302 = GitHubUpdater.ExtractTagFromUrl("https://github.com/letilav0/VISE/releases/tag/v0.9.8");
