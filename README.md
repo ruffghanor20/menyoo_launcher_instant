@@ -6,6 +6,12 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.7.2
+
+* **Barra superior mais limpa:** removida a opção **UI Clássica** do cabeçalho da interface Vice Neon 2.0 *(mantendo apenas o fallback interno por linha de comando `--legacy-ui` caso o WebView2 não esteja disponível)*.
+
+---
+
 ## Novidades da v2.7.1
 
 * **Gerenciador Individual de Mods (Ativar / Desativar com 1 clique):**

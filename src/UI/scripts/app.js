@@ -1991,9 +1991,6 @@
     $('btnOpenAppearance').onclick = openAppearanceDrawer;
     $('topUpdatePill').onclick = function () { setPage('updates'); };
     $('btnBarPlay').onclick = triggerPlay;
-    $('btnSwitchLegacy').onclick = function () {
-      B.call('ui.fallbackLegacy', {}).catch(showErr);
-    };
 
     $('appearanceBackdrop').onclick = function (e) {
       if (e.target === this) this.classList.remove('open');
