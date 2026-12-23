@@ -698,7 +698,7 @@ namespace MenyooInstantLauncher
             {
                 new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.2 BuckMe $1B (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
-                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.9.5 Menu" }, { "shortName", "VISE v0.9.5" }, { "description", "Menu VISE v0.9.5 (PT-BR) + ViceHook 0.20.0 (201 exports) + fix stutters + Luau + VFS + Textures + DualSense." }, { "shortcut", "F4 / L1 + Dir" } },
+                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.9.8 Menu" }, { "shortName", "VISE v0.9.8" }, { "description", "Menu VISE v0.9.8 (PT-BR) + ViceHook compat (201+ exports) + fix stutters + Luau + VFS + Textures + DualSense." }, { "shortcut", "F4 / L1 + Dir" } },
                 new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_NONE }, { "name", "Nenhum Mod Menu" }, { "shortName", "Jogo Limpo" }, { "description", "Todos os mod menus desativados (mantém apenas jogo e MediaRadio)." }, { "shortcut", "Mod Menu OFF" } }
             };
@@ -760,6 +760,9 @@ namespace MenyooInstantLauncher
             bool hasLeonidaPatrol = !string.IsNullOrEmpty(rt) &&
                                     File.Exists(Path.Combine(rt, "plugins", "leonida_native.asi")) &&
                                     File.Exists(Path.Combine(rt, "scripts", "leonida_patrol.luau"));
+            bool hasSpotifyRadio = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "vi_radio.asi"))) ||
+                                   (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "vi_radio.asi"))) ||
+                                   (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "vi_radio.asi")));
 
             var items = new List<Dictionary<string, object>>
             {
@@ -770,7 +773,8 @@ namespace MenyooInstantLauncher
                 new Dictionary<string, object> { { "id", "webShooters" }, { "name", "GTA-6-Webshooters" }, { "version", "1.0.5" }, { "repo", "dreddsy/GTA-6-Webshooters" }, { "kind", "VISE Luau + Overlay RPF" }, { "trigger", "F8 / LB+Dir + RT (Teia)" }, { "installed", hasWebShooters } },
                 new Dictionary<string, object> { { "id", "helpMe" }, { "name", "HelpMe 911" }, { "version", "v1.1.0" }, { "repo", "keiranross/HelpMe" }, { "kind", "VISE Luau" }, { "trigger", "Contato 911 no Celular" }, { "installed", hasHelpMe } },
                 new Dictionary<string, object> { { "id", "fightClub" }, { "name", "Fight Club VI" }, { "version", "v0.3.13-beta" }, { "repo", "eyedeuh/Fight-Club-VI" }, { "kind", "Native DLL" }, { "trigger", "3 Clubes após 22h (Abel)" }, { "installed", hasFightClub } },
-                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.6" }, { "repo", "Zockernext/leonida-patrol" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Alt+P / LB+Baixo (Polícia)" }, { "installed", hasLeonidaPatrol } }
+                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.6" }, { "repo", "Zockernext/leonida-patrol" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Alt+P / LB+Baixo (Polícia)" }, { "installed", hasLeonidaPatrol } },
+                new Dictionary<string, object> { { "id", "spotifyRadio" }, { "name", "Spotify Radio Nativo" }, { "version", "v0.3.4-rc.2" }, { "repo", "c4k3ss/GTA-VI-Spotify-Radio" }, { "kind", "Native ASI (mods\\)" }, { "trigger", "Roda de Rádio · D-Pad Esq + B/X" }, { "installed", hasSpotifyRadio } }
             };
 
             int count = 0;
@@ -3040,7 +3044,8 @@ namespace MenyooInstantLauncher
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.7"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.5.0-pre.2"),
-                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.5"),
+                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.8"),
+                Tuple.Create("GTA VI Spotify Radio", "c4k3ss/GTA-VI-Spotify-Radio", "v0.3.4-rc.2"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v2.0.1"),
                 Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.1"),
                 Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.7.1-beta"),
@@ -3056,7 +3061,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.5.0")
             };
 
-            // Query all upstream repositories in parallel while preserving deterministic card order
+            // Query all upstream repositories via zero-rate-limit GitHub redirect + Atom feed (no api.github.com 403!)
             var tasks = new Task<Dictionary<string, object>>[targets.Length];
             for (int i = 0; i < targets.Length; i++)
             {
@@ -3065,32 +3070,37 @@ namespace MenyooInstantLauncher
                 {
                     try
                     {
-                        var rel = GitHubUpdater.FetchLatestRelease(t.Item2);
+                        string lv = (t.Item3 ?? "").ToLowerInvariant();
+                        bool preferPre = lv.Contains("-pre") || lv.Contains("-rc") || lv.Contains("-beta") || lv.Contains("-test") || lv.Contains("-alpha");
+                        var rel = GitHubUpdater.FetchLatestTagNoApi(t.Item2, preferPre);
                         bool ok = rel != null && rel.Success;
+                        string errMsg = ok ? "" : (rel != null ? (rel.Error ?? "Offline") : "Offline");
+                        bool isArchived = !ok && (errMsg.IndexOf("DMCA", StringComparison.OrdinalIgnoreCase) >= 0 || errMsg.IndexOf("Repo 404", StringComparison.OrdinalIgnoreCase) >= 0);
                         return new Dictionary<string, object>
                         {
                             { "name", t.Item1 },
                             { "localVersion", t.Item3 },
                             { "remoteVersion", ok ? rel.TagName : "" },
                             { "upToDate", ok && string.Equals(rel.TagName, t.Item3, StringComparison.OrdinalIgnoreCase) },
-                            { "error", ok ? "" : (rel != null ? rel.Error : "Offline") }
+                            { "archived", isArchived ? errMsg : "" },
+                            { "error", isArchived ? "" : errMsg }
                         };
                     }
                     catch (Exception ex)
                     {
-                        return new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", ex.Message } };
+                        return new Dictionary<string, object> { { "name", t.Item1 }, { "localVersion", t.Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "archived", "" }, { "error", ex.Message } };
                     }
                 });
             }
 
-            try { Task.WaitAll(tasks, 15000); } catch { }
+            try { Task.WaitAll(tasks, 18000); } catch { }
             var items = new List<Dictionary<string, object>>(targets.Length);
             for (int i = 0; i < tasks.Length; i++)
             {
                 if (tasks[i].IsCompleted && !tasks[i].IsFaulted && tasks[i].Result != null)
                     items.Add(tasks[i].Result);
                 else
-                    items.Add(new Dictionary<string, object> { { "name", targets[i].Item1 }, { "localVersion", targets[i].Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "error", "Timeout" } });
+                    items.Add(new Dictionary<string, object> { { "name", targets[i].Item1 }, { "localVersion", targets[i].Item3 }, { "remoteVersion", "" }, { "upToDate", false }, { "archived", "" }, { "error", "Timeout" } });
             }
 
             return items;

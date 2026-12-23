@@ -761,7 +761,7 @@
           '<div class="pill-row">' +
             '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.2 (BuckMe $1B)</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
-            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.5</span>' +
+            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.8</span>' +
             '<span class="pill ' + (suite.viEmotesInActiveRuntime ? 'ok' : (suite.hasViEmotes ? 'info' : 'warn')) + '">' + I.get(suite.viEmotesInActiveRuntime ? 'check' : 'alert') + ' VI-Emotes v2.0.1</span>' +
             '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.5.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
@@ -786,6 +786,7 @@
             '<div><b>Webshooters 1.0.5:</b> <span class="mono">LB + D-Pad Dir</span> (ou <span class="mono">F8</span>) · Segurar <span class="mono">RT / Botão Esq</span> para lançar teia</div>' +
             '<div><b>Home Sweet Home v0.4.0:</b> <span class="mono">Ctrl+Shift+F8</span> ativar · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
             '<div><b>Leonida Patrol / Fight Club VI / HelpMe:</b> Polícia <span class="mono">Alt+P</span> (<span class="mono">LB+Baixo</span>) · Clubes após 22h · Contato <span class="mono">911</span></div>' +
+            '<div><b>Spotify Radio Nativo:</b> Roda de Rádio → <b>Spotify</b> · Segurar <span class="mono">D-Pad Esq</span> + <span class="mono">B / X</span> (pular/voltar)</div>' +
             '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
           '</div>' +
@@ -835,11 +836,11 @@
     $('btnInstallViEmotes').onclick = function () {
       var btn = this;
       btn.disabled = true;
-      toast('Sincronizando / instalando VI-Emotes v1.2.1 (skicarver522) no emulador ativo...', 'info');
+      toast('Sincronizando / instalando VI-Emotes v2.0.1 (skicarver522) no emulador ativo...', 'info');
       B.call('mods.installViEmotes', {}, 300000).then(function (r) {
         btn.disabled = false;
         if (r && r.suite) st.suite = r.suite;
-        toast((r && r.message) ? r.message : 'VI-Emotes v1.2.1 pronto.', 'ok');
+        toast((r && r.message) ? r.message : 'VI-Emotes v2.0.1 pronto.', 'ok');
         renderMods();
       }).catch(function (e) {
         btn.disabled = false;
@@ -893,8 +894,8 @@
     }
     return '<article class="card span-12">' +
       '<div class="card-head">' +
-        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.6.1 — 8 Mods Integrados)</h2>' +
-        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.5 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.6.2 — 9 Mods Integrados)</h2>' +
+        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.8 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
         '<span class="pill small ' + badgeCls + '">' + I.get(installedCount >= totalCount ? 'check' : 'alert') + ' ' + installedCount + '/' + totalCount + ' Instalados</span>' +
       '</div>' +
       '<div class="choice-grid mt-12">' + pillsHtml + '</div>' +
@@ -1549,8 +1550,8 @@
     } else {
       for (var i = 0; i < st.radarItems.length; i++) {
         var it = st.radarItems[i];
-        var pillCls = it.error ? 'err' : (it.upToDate ? 'ok' : 'warn');
-        var stText = it.error ? ('Erro: ' + it.error) : (it.upToDate ? 'Atualizado' : 'Nova versão upstream');
+        var pillCls = it.archived ? 'info' : (it.error ? 'err' : (it.upToDate ? 'ok' : 'warn'));
+        var stText = it.archived ? it.archived : (it.error ? ('Erro: ' + it.error) : (it.upToDate ? 'Atualizado' : 'Nova versão upstream'));
         radarRows +=
           '<tr>' +
             '<td><b>' + esc(it.name) + '</b></td>' +

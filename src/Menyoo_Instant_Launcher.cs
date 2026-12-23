@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.6.1";
+        public const string AppVersion = "2.6.2";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -528,7 +528,7 @@ namespace MenyooInstantLauncher
                 bool emInstalled = emCount == 3 && LauncherService.IsViEmotesInstalledInDir(emRt);
                 check("VIEmotes.ExtractVerifyAndDetect", emInstalled, "count=" + emCount + " detected=" + LauncherService.IsViEmotesInstalledInDir(emRt));
 
-                // 16. Community Mods Pack v2.5.8 detection (8 mods across VISE plugins/scripts + Larp native /mods)
+                // 16. Community Mods Pack v2.6.2 detection (9 mods across VISE plugins/scripts + Larp/VODKA native /mods)
                 string cmRtRoot = Path.Combine(tempRoot, "cm_larp");
                 string cmRtBin = Path.Combine(cmRtRoot, "bin");
                 string cmRtMods = Path.Combine(cmRtRoot, "mods");
@@ -544,12 +544,20 @@ namespace MenyooInstantLauncher
                 File.WriteAllText(Path.Combine(cmRtMods, "fight_club.dll"), "MZ");
                 File.WriteAllText(Path.Combine(cmRtBin, "plugins", "leonida_native.asi"), "MZ");
                 File.WriteAllText(Path.Combine(cmRtBin, "scripts", "leonida_patrol.luau"), "-- lp");
+                File.WriteAllText(Path.Combine(cmRtMods, "vi_radio.asi"), "MZ");
                 var cmAll = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
                 var cmEmpty = LauncherService.DetectCommunityMods(Path.Combine(tempRoot, "missing_rt"), Path.Combine(tempRoot, "missing_mods"));
                 check("CommunityMods.DetectInstalledPack",
-                    Convert.ToInt32(cmAll["installedCount"]) == 8 && Convert.ToInt32(cmAll["totalCount"]) == 8 &&
+                    Convert.ToInt32(cmAll["installedCount"]) == 9 && Convert.ToInt32(cmAll["totalCount"]) == 9 &&
                     Convert.ToInt32(cmEmpty["installedCount"]) == 0,
                     "all=" + cmAll["installedCount"] + "/" + cmAll["totalCount"] + " empty=" + cmEmpty["installedCount"]);
+
+                // 17. GitHubUpdater No-API redirect + Atom parsers (immune to 60 req/h REST API 403 rate limit)
+                string parsed302 = GitHubUpdater.ExtractTagFromUrl("https://github.com/letilav0/VISE/releases/tag/v0.9.8");
+                string parsedAtom = GitHubUpdater.ExtractTagFromAtomXml("<feed><entry><link href=\"https://github.com/c4k3ss/GTA-VI-Spotify-Radio/releases/tag/v0.3.4-rc.2\"/></entry></feed>");
+                check("GitHubUpdater.NoApiTagParsers",
+                    parsed302 == "v0.9.8" && parsedAtom == "v0.3.4-rc.2",
+                    "302=" + parsed302 + " atom=" + parsedAtom);
             }
             catch (Exception ex)
             {
@@ -906,6 +914,170 @@ namespace MenyooInstantLauncher
                       .Replace("\\/", "/");
         }
 
+        public static string ExtractTagFromUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return "";
+            var m = Regex.Match(url, "/releases/tag/([^/?#\"'<>\\s]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            try { return Uri.UnescapeDataString(m.Groups[1].Value); } catch { return m.Groups[1].Value; }
+        }
+
+        public static string ExtractTagFromAtomXml(string xml)
+        {
+            if (string.IsNullOrEmpty(xml)) return "";
+            var m = Regex.Match(xml, "/releases/tag/([^/?#\"'<>\\s]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            try { return Uri.UnescapeDataString(m.Groups[1].Value); } catch { return m.Groups[1].Value; }
+        }
+
+        public static GitHubReleaseInfo FetchLatestTagNoApi(string repo, bool preferPrerelease)
+        {
+            var res = new GitHubReleaseInfo();
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                if (ServicePointManager.DefaultConnectionLimit < 32)
+                    ServicePointManager.DefaultConnectionLimit = 32;
+
+                string tag = "";
+                int httpCode = 0;
+
+                // 1) Lightweight HEAD redirect on github.com/<repo>/releases/latest (0 API rate-limit cost)
+                if (!preferPrerelease)
+                {
+                    try
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo + "/releases/latest");
+                        req.Method = "HEAD";
+                        req.AllowAutoRedirect = false;
+                        req.KeepAlive = false;
+                        req.Timeout = 8000;
+                        req.ReadWriteTimeout = 8000;
+                        req.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                        string loc = "";
+                        try
+                        {
+                            using (var resp = (HttpWebResponse)req.GetResponse())
+                            {
+                                httpCode = (int)resp.StatusCode;
+                                loc = resp.Headers["Location"] ?? "";
+                            }
+                        }
+                        catch (WebException wex)
+                        {
+                            var hr = wex.Response as HttpWebResponse;
+                            if (hr != null)
+                            {
+                                httpCode = (int)hr.StatusCode;
+                                loc = hr.Headers["Location"] ?? "";
+                                hr.Close();
+                            }
+                        }
+                        tag = ExtractTagFromUrl(loc);
+                    }
+                    catch { }
+                }
+
+                // Short-circuit known DMCA (451) or removed (404) repos cleanly
+                if (httpCode == 451)
+                {
+                    res.Success = false;
+                    res.Error = "DMCA/451 (cópia local preservada)";
+                    return res;
+                }
+                if (httpCode == 404)
+                {
+                    res.Success = false;
+                    res.Error = "Repo 404 (cópia local preservada)";
+                    return res;
+                }
+
+                // 2) Public Atom feed fallback (covers pre-releases & repos without "latest" tag, 0 API rate-limit cost)
+                if (string.IsNullOrEmpty(tag))
+                {
+                    try
+                    {
+                        var req2 = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo + "/releases.atom");
+                        req2.Method = "GET";
+                        req2.KeepAlive = false;
+                        req2.Timeout = 8000;
+                        req2.ReadWriteTimeout = 8000;
+                        req2.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                        using (var resp2 = (HttpWebResponse)req2.GetResponse())
+                        using (var sr = new StreamReader(resp2.GetResponseStream(), Encoding.UTF8))
+                        {
+                            string xml = sr.ReadToEnd();
+                            tag = ExtractTagFromAtomXml(xml);
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        var hr = wex.Response as HttpWebResponse;
+                        if (hr != null)
+                        {
+                            int code = (int)hr.StatusCode;
+                            hr.Close();
+                            if (code == 451) { res.Success = false; res.Error = "DMCA/451 (cópia local preservada)"; return res; }
+                            if (code == 404) { res.Success = false; res.Error = "Repo 404 (cópia local preservada)"; return res; }
+                        }
+                        else if (wex.Status == WebExceptionStatus.ConnectionClosed ||
+                                 wex.Status == WebExceptionStatus.KeepAliveFailure ||
+                                 wex.Status == WebExceptionStatus.SecureChannelFailure)
+                        {
+                            // GitHub closes/resets TLS on some DMCA-blocked release endpoints; probe repo page HEAD
+                            try
+                            {
+                                var probe = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo);
+                                probe.Method = "HEAD";
+                                probe.AllowAutoRedirect = false;
+                                probe.KeepAlive = false;
+                                probe.Timeout = 5000;
+                                probe.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                                using (var pr = (HttpWebResponse)probe.GetResponse()) { }
+                            }
+                            catch (WebException pwex)
+                            {
+                                var phr = pwex.Response as HttpWebResponse;
+                                if (phr != null)
+                                {
+                                    int pcode = (int)phr.StatusCode;
+                                    phr.Close();
+                                    if (pcode == 451) { res.Success = false; res.Error = "DMCA/451 (cópia local preservada)"; return res; }
+                                    if (pcode == 404) { res.Success = false; res.Error = "Repo 404 (cópia local preservada)"; return res; }
+                                }
+                            }
+                            res.Success = false;
+                            res.Error = "DMCA/Indisponível (cópia local preservada)";
+                            return res;
+                        }
+                        res.Success = false;
+                        res.Error = wex.Message;
+                        return res;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    res.TagName = tag;
+                    res.Title = tag;
+                    res.HtmlUrl = "https://github.com/" + repo + "/releases/tag/" + Uri.EscapeDataString(tag);
+                    res.ExeDownloadUrl = "https://github.com/" + repo + "/releases/download/" + Uri.EscapeDataString(tag) + "/Menyoo_Instant_Launcher.exe";
+                    res.Sha256SumsUrl = "https://github.com/" + repo + "/releases/download/" + Uri.EscapeDataString(tag) + "/SHA256SUMS.txt";
+                    res.Success = true;
+                    return res;
+                }
+
+                res.Success = false;
+                res.Error = "Release vazia ou tag ausente.";
+            }
+            catch (Exception ex)
+            {
+                res.Success = false;
+                res.Error = ex.Message;
+            }
+            return res;
+        }
+
         public static GitHubReleaseInfo FetchLatestRelease(string repo)
         {
             var res = new GitHubReleaseInfo();
@@ -917,6 +1089,9 @@ namespace MenyooInstantLauncher
                     wc.Encoding = Encoding.UTF8;
                     wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
                     wc.Headers.Add("Accept", "application/vnd.github+json");
+                    string token = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("GH_TOKEN");
+                    if (!string.IsNullOrWhiteSpace(token))
+                        wc.Headers.Add("Authorization", "Bearer " + token.Trim());
                     string url = "https://api.github.com/repos/" + repo + "/releases/latest";
                     string json = wc.DownloadString(url);
 
@@ -940,6 +1115,20 @@ namespace MenyooInstantLauncher
                     res.Success = !string.IsNullOrEmpty(res.TagName);
                     if (!res.Success) res.Error = "Release vazia ou tag ausente.";
                 }
+            }
+            catch (WebException wex)
+            {
+                int code = 0;
+                var hr = wex.Response as HttpWebResponse;
+                if (hr != null) { code = (int)hr.StatusCode; hr.Close(); }
+                // Automatic zero-rate-limit fallback when api.github.com returns 403/429
+                if (code == 403 || code == 429)
+                {
+                    var fb = FetchLatestTagNoApi(repo, false);
+                    if (fb.Success) return fb;
+                }
+                res.Success = false;
+                res.Error = wex.Message;
             }
             catch (Exception ex)
             {

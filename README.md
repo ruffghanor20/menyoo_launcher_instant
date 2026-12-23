@@ -6,6 +6,16 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.6.2
+
+* **Radar Upstream sem erro `403 Proibido` (Zero Rate Limit):**
+  * Substituída a consulta massiva à `api.github.com` (limitada a 60 req/h sem token) por `HEAD /releases/latest` (redirect 302) + feed público `/releases.atom`, com fallback automático também em `--check-update` caso a API retorne `403/429`;
+  * Repositórios bloqueados por DMCA (`HTTP 451`) ou removidos (`404`) agora exibem badge informativo (`DMCA/451 — cópia local preservada`) em vez de erro genérico de rede;
+* **VISE `v0.9.8` embutido e sincronizado** (elimina o aviso *Outdated VISE: Update to 0.9.8*);
+* **GTA VI Spotify Radio (`c4k3ss/GTA-VI-Spotify-Radio v0.3.4-rc.2`)** integrado na detecção do Pack Comunidade (9 mods), guia de atalhos e Radar Upstream.
+
+---
+
 ## Novidades da v2.6.1
 
 * **Mega Atualização de Emuladores, VISE & Mods (21/12/2026):**
