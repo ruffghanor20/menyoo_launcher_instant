@@ -6,6 +6,20 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.7.0
+
+* **Integração oficial do Clancy `v2.0.1` (`ka1qux/clancy-larp`):**
+  * Detecção automática em `Downloads\Clancy-2.0.1\bin\clancy.exe`, `Downloads\Clancy\bin\clancy.exe` e `bin\runtimes\clancy\bin\clancy.exe`;
+  * Suporte completo a **FSR 4 Lite/INT8**, **XeSS FG 2x–4x**, render neural **RX 7000/9000**, cache de **2 GB de texturas**, CLI `run "<exe>" --execute --console <series-s|series-x>`, saves compartilhados via `CLANCY_DATA_DIR`, cache isolado `cache_clancy\` (`CLANCY_CACHE_DIR`), `CLANCY_VISE=1/0` e `CLANCY_NO_MODS=1` (somente no modo Jogo Limpo);
+  * **Proteção nativa de VISE no Clancy:** não injeta proxy `xinput1_4.dll` em `bin\` nem em `mods\vise\` (respeitando o carregamento nativo do Clancy) e detecta plugins/scripts do Pack Comunidade tanto em `rtDir\plugins` quanto em `clancyRoot\mods\vise\plugins`.
+* **Pack Comunidade GTA VI expandido para 11 Mods Integrados:**
+  * **Novo — The Contractor (`v2.0-beta.9.1`, `ZazaTsar/the-contractor`):** contratos estilo Hitman, disfarces (`Segurar B`) e iscas (`H/J`) via `scripts\contractor.luau` + `plugins\contractor-pay.asi`;
+  * **Novo — enRAGE VI — Nêmesis (`v0.1.0-alpha.6`, `peva3/enrage-vi`) + `phone-kit v0.3.0`:** App **GRUDGE**, recrutas (poupar alvo) e provocações (`F9`) via `scripts\enrage_vi.luau` + `plugins\phone-kit.asi`;
+  * **Atualizados:** **Home Sweet Home `v0.4.1`** (`Ctrl+Shift+F8 / F12`), **FocusLoot `v3.1.3-test`** (`WallQuery 20m + Foco`) e **Leonida Patrol `v1.1.13`** (`Winty-Fresh/leonida-patrol-reup`).
+* **Radar Upstream & Limpeza Seletiva:** adicionados **Clancy (`v2.0.1`)**, **The Contractor (`v2.0-beta.9.1`)**, **enRAGE VI (`v0.1.0-alpha.6`)**, os 3 mods atualizados e limpeza isolada de `cache_clancy\`.
+
+---
+
 ## Novidades da v2.6.2
 
 * **Radar Upstream sem erro `403 Proibido` (Zero Rate Limit):**

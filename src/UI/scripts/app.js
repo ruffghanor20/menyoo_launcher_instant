@@ -113,7 +113,7 @@
 
   /* Global Chrome Sync (Topbar + Bottom Persistent Action Bar) */
   function renderChrome() {
-    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.3';
+    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.7.0';
     $('topVersion').textContent = ver;
 
     var activeProf = getActiveProfileName();
@@ -784,8 +784,10 @@
             '<div><b>MarketEmpire v3.2:</b> <span class="mono">F6 / F7</span> Carteira &amp; Lojas (BuckMe $1B)</div>' +
             '<div><b>VI-Emotes v2.0.1:</b> Segurar <span class="mono">B</span> ou <span class="mono">D-Pad Esq</span> · <span class="mono">Y / Triângulo</span> Party Mode</div>' +
             '<div><b>Webshooters 1.0.5:</b> <span class="mono">LB + D-Pad Dir</span> (ou <span class="mono">F8</span>) · Segurar <span class="mono">RT / Botão Esq</span> para lançar teia</div>' +
-            '<div><b>Home Sweet Home v0.4.0:</b> <span class="mono">Ctrl+Shift+F8</span> ativar · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
-            '<div><b>Leonida Patrol / Fight Club VI / HelpMe:</b> Polícia <span class="mono">Alt+P</span> (<span class="mono">LB+Baixo</span>) · Clubes após 22h · Contato <span class="mono">911</span></div>' +
+            '<div><b>Home Sweet Home v0.4.1:</b> <span class="mono">Ctrl+Shift+F8 / F12</span> ativar/menu · <span class="mono">Ctrl+Shift+F11</span> desativar</div>' +
+            '<div><b>The Contractor v2.0-beta.9.1:</b> Celular → <b>Contractor</b> · Segurar <span class="mono">B</span> Disfarce · <span class="mono">H / J</span> Iscas</div>' +
+            '<div><b>enRAGE VI (Nêmesis):</b> Celular → <b>GRUDGE</b> · <span class="mono">F9</span> Provocar · Poupar = Recrutar</div>' +
+            '<div><b>Leonida Patrol v1.1.13 / Fight Club VI / HelpMe:</b> Polícia <span class="mono">Alt+P</span> (<span class="mono">LB+Baixo</span>) · Clubes após 22h · Contato <span class="mono">911</span></div>' +
             '<div><b>Spotify Radio Nativo:</b> Roda de Rádio → <b>Spotify</b> · Segurar <span class="mono">D-Pad Esq</span> + <span class="mono">B / X</span> (pular/voltar)</div>' +
             '<div><b>PandaMart v6.5 + Bolsa 3D:</b> Abrir Celular → <span class="mono">A</span> em PandaMart / Pandakea → <span class="mono">LB/RB</span> aba <b>Market</b></div>' +
             '<div><b>Darner / Nextena:</b> <span class="mono">F1</span> Config · <span class="mono">Alt+Enter</span> Tela Cheia</div>' +
@@ -874,10 +876,10 @@
   }
 
   function buildCommunityModsCardHtml(cm) {
-    var data = cm || { installedCount: 0, totalCount: 8, items: [] };
+    var data = cm || { installedCount: 0, totalCount: 11, items: [] };
     var items = Array.isArray(data.items) ? data.items : [];
     var installedCount = data.installedCount || 0;
-    var totalCount = data.totalCount || items.length || 8;
+    var totalCount = data.totalCount || items.length || 11;
     var badgeCls = installedCount >= totalCount ? 'ok' : (installedCount > 0 ? 'info' : 'warn');
     var pillsHtml = '';
     for (var i = 0; i < items.length; i++) {
@@ -894,8 +896,8 @@
     }
     return '<article class="card span-12">' +
       '<div class="card-head">' +
-        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.6.2 — 9 Mods Integrados)</h2>' +
-        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.8 <code>plugins\\</code> + <code>scripts\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Pack Comunidade GTA VI (v2.7.0 — 11 Mods Integrados)</h2>' +
+        '<div class="small muted">Detectado automaticamente no emulador ativo (VISE v0.9.8 <code>plugins\\</code> + <code>scripts\\</code> ou Clancy <code>mods\\vise\\</code> + nativos <code>mods\\</code>) e monitorado no Radar Upstream.</div></div>' +
         '<span class="pill small ' + badgeCls + '">' + I.get(installedCount >= totalCount ? 'check' : 'alert') + ' ' + installedCount + '/' + totalCount + ' Instalados</span>' +
       '</div>' +
       '<div class="choice-grid mt-12">' + pillsHtml + '</div>' +
@@ -1294,6 +1296,7 @@
     var caches = st.caches || {};
     var cLarpCity = caches.cache || emptyCache;
     var cBogdy = caches.cacheBogdy || emptyCache;
+    var cClancy = caches.cacheClancy || emptyCache;
     var cKelvaroq = caches.cacheKelvaroq || emptyCache;
     var cLmb = caches.cacheLmb || emptyCache;
     var cLarpAmd = caches.cacheLarpAmd || emptyCache;
@@ -1303,6 +1306,7 @@
     var cacheMap = {
       cache: cLarpCity,
       cache_bogdy: cBogdy,
+      cache_clancy: cClancy,
       cache_kelvaroq: cKelvaroq,
       cache_lmb: cLmb,
       cache_larp_amd: cLarpAmd,
@@ -1339,10 +1343,10 @@
       }
     }
 
-    var totalAll = (cLarpCity.bytes || 0) + (cBogdy.bytes || 0) + (cKelvaroq.bytes || 0) + (cLmb.bytes || 0) + (cLarpAmd.bytes || 0) + (cNextena.bytes || 0) + (cDarner.bytes || 0) + (cVodka.bytes || 0);
+    var totalAll = (cLarpCity.bytes || 0) + (cBogdy.bytes || 0) + (cClancy.bytes || 0) + (cKelvaroq.bytes || 0) + (cLmb.bytes || 0) + (cLarpAmd.bytes || 0) + (cNextena.bytes || 0) + (cDarner.bytes || 0) + (cVodka.bytes || 0);
     function resolveCacheSelection(sel) {
       if (cacheMap[sel]) return { path: cacheMap[sel].path || '', bytes: cacheMap[sel].bytes || 0 };
-      var paths = [cLarpCity.path, cBogdy.path, cKelvaroq.path, cLmb.path, cLarpAmd.path, cNextena.path, cDarner.path, cVodka.path].filter(Boolean);
+      var paths = [cLarpCity.path, cBogdy.path, cClancy.path, cKelvaroq.path, cLmb.path, cLarpAmd.path, cNextena.path, cDarner.path, cVodka.path].filter(Boolean);
       return { path: paths.join('\n'), bytes: totalAll };
     }
     var selCacheInfo = resolveCacheSelection(st.selectedCacheTarget || 'cache');
@@ -1371,6 +1375,7 @@
             '<select class="select" id="cacheTargetSel">' +
               '<option value="cache"' + (st.selectedCacheTarget === 'cache' ? ' selected' : '') + '>cache\\ — LarpCity (' + formatBytes(cLarpCity.bytes) + ')</option>' +
               '<option value="cache_bogdy"' + (st.selectedCacheTarget === 'cache_bogdy' ? ' selected' : '') + '>cache_bogdy\\ — VIctory-Bogdy (' + formatBytes(cBogdy.bytes) + ')</option>' +
+              '<option value="cache_clancy"' + (st.selectedCacheTarget === 'cache_clancy' ? ' selected' : '') + '>cache_clancy\\ — Clancy v2.0.1 (' + formatBytes(cClancy.bytes) + ')</option>' +
               '<option value="cache_kelvaroq"' + (st.selectedCacheTarget === 'cache_kelvaroq' ? ' selected' : '') + '>cache_kelvaroq\\ — Kelvaroq (' + formatBytes(cKelvaroq.bytes) + ')</option>' +
               '<option value="cache_lmb"' + (st.selectedCacheTarget === 'cache_lmb' ? ' selected' : '') + '>cache_lmb\\ — larp-more-better (' + formatBytes(cLmb.bytes) + ')</option>' +
               '<option value="cache_larp_amd"' + (st.selectedCacheTarget === 'cache_larp_amd' ? ' selected' : '') + '>cache_larp_amd\\ — larp-amd (' + formatBytes(cLarpAmd.bytes) + ')</option>' +
@@ -1522,7 +1527,7 @@
      ========================================================================= */
   function renderUpdates() {
     var root = $('page-updates');
-    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.5.3';
+    var ver = (st.bootstrap && st.bootstrap.version) ? ('v' + st.bootstrap.version) : 'v2.7.0';
     var u = st.updateInfo;
 
     var statusHtml = 'Aguardando verificação no GitHub...';

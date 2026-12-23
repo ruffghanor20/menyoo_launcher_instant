@@ -26,6 +26,7 @@ namespace MenyooInstantLauncher
         public const int RT_VICTORY_BOGDY = 7;
         public const int RT_KELVAROQ = 8;
         public const int RT_LMB = 9;
+        public const int RT_CLANCY = 10;
 
         public const int MOD_MENYOO_ONLY = 0;
         public const int MOD_KEROSENE_ONLY = 1;
@@ -74,6 +75,7 @@ namespace MenyooInstantLauncher
         private readonly string _bogdyExe;
         private readonly string _kelvaroqExe;
         private readonly string _lmbExe;
+        private readonly string _clancyExe;
         private readonly string _menyooConfigPath;
         private readonly string _gameDirFile;
         private readonly string _launcherIniPath;
@@ -159,6 +161,10 @@ namespace MenyooInstantLauncher
                 downloads,
                 desktop,
                 Path.Combine(_binDir, "runtimes", "lmb", "larp.exe"));
+            _clancyExe = DetectClancyExe(
+                downloads,
+                desktop,
+                Path.Combine(_binDir, "runtimes", "clancy", "bin", "clancy.exe"));
 
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
@@ -188,7 +194,9 @@ namespace MenyooInstantLauncher
             bool d, n, l;
             string rtExe = ResolveRuntimeExe(out d, out n, out l);
             string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
-            var res = _streamMods.SyncStreamModsToRuntimeDir(rtDir);
+            string nativeModsDir = ResolveNativeModsDir(rtDir, _rootDir, l);
+            string targetDir = IsClancyRuntimePath(rtExe) ? ResolveViseRootDir(rtDir, nativeModsDir) : rtDir;
+            var res = _streamMods.SyncStreamModsToRuntimeDir(targetDir);
             EmitLog("[VISE VFS] " + GetStr(res, "message", "Sincronizado."));
             return res;
         }
@@ -287,6 +295,23 @@ namespace MenyooInstantLauncher
             return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
         }
 
+        private static string DetectClancyExe(string downloadsDir, string desktopDir, string bundledFallback)
+        {
+            var candidates = new[]
+            {
+                Path.Combine(downloadsDir, "Clancy-2.0.1", "bin", "clancy.exe"),
+                Path.Combine(downloadsDir, "Clancy", "bin", "clancy.exe"),
+                Path.Combine(desktopDir, "Clancy-2.0.1", "bin", "clancy.exe"),
+                Path.Combine(desktopDir, "Clancy", "bin", "clancy.exe"),
+                bundledFallback
+            };
+            foreach (string exe in candidates)
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+            }
+            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+        }
+
         private void EmitLog(string line)
         {
             if (string.IsNullOrEmpty(line)) return;
@@ -335,6 +360,7 @@ namespace MenyooInstantLauncher
         {
             "cache",
             "cache_bogdy",
+            "cache_clancy",
             "cache_kelvaroq",
             "cache_lmb",
             "cache_larp_amd",
@@ -369,10 +395,18 @@ namespace MenyooInstantLauncher
             return full.Contains("larp-more-better") || full.Contains("\\runtimes\\lmb\\");
         }
 
+        public static bool IsClancyRuntimePath(string runtimeExe)
+        {
+            string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
+            string file = Path.GetFileName(full);
+            return file.Contains("clancy") || full.Contains("\\clancy\\") || full.Contains("\\clancy-");
+        }
+
         public static string ResolveRuntimeCacheFolderName(string runtimeExe)
         {
             string full = (runtimeExe ?? "").Replace('/', '\\').ToLowerInvariant();
             string file = Path.GetFileName(full);
+            if (IsClancyRuntimePath(full)) return "cache_clancy";
             if (IsBogdyRuntimePath(full)) return "cache_bogdy";
             if (IsKelvaroqRuntimePath(full)) return "cache_kelvaroq";
             if (IsLmbRuntimePath(full)) return "cache_lmb";
@@ -401,6 +435,7 @@ namespace MenyooInstantLauncher
             {
                 { "cache", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache"))) },
                 { "cacheBogdy", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_bogdy"))) },
+                { "cacheClancy", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_clancy"))) },
                 { "cacheKelvaroq", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_kelvaroq"))) },
                 { "cacheLmb", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_lmb"))) },
                 { "cacheLarpAmd", QuickCacheEntry(Path.GetFullPath(Path.Combine(_rootDir, "cache_larp_amd"))) },
@@ -505,7 +540,7 @@ namespace MenyooInstantLauncher
         {
             if (incoming == null) throw new ArgumentException("Configuração ausente.");
 
-            int rt = ClampInt(GetInt(incoming, "runtime", GetInt(_config, "runtime", RT_AUTO)), 0, 8);
+            int rt = ClampInt(GetInt(incoming, "runtime", GetInt(_config, "runtime", RT_AUTO)), 0, RT_CLANCY);
             string console = GetStr(incoming, "console", "series-s") == "series-x" ? "series-x" : "series-s";
             string display = GetStr(incoming, "display", "windowed") == "borderless" ? "borderless" : "windowed";
             string pso = GetStr(incoming, "psoBudget", "8");
@@ -565,7 +600,7 @@ namespace MenyooInstantLauncher
                     string k = rawLine.Substring(0, eq).Trim().ToLowerInvariant();
                     string v = rawLine.Substring(eq + 1).Trim();
                     int num;
-                    if (k == "runtime" && int.TryParse(v, out num)) _config["runtime"] = ClampInt(num, 0, 8);
+                    if (k == "runtime" && int.TryParse(v, out num)) _config["runtime"] = ClampInt(num, 0, RT_CLANCY);
                     else if (k == "title_exe" && !string.IsNullOrEmpty(v)) _config["titleExe"] = v;
                     else if (k == "custom_runtime") _config["customRuntime"] = v;
                     else if (k == "console") _config["console"] = (v == "series-x") ? "series-x" : "series-s";
@@ -664,6 +699,15 @@ namespace MenyooInstantLauncher
                 isVodkaRdna ? "AMD Radeon RDNA" : "NVIDIA / AMD",
                 _vodkaExe,
                 _hw.IsAmd && isVodkaRdna));
+            list.Add(MakeRtCard(
+                RT_CLANCY,
+                "Clancy v2.0.1",
+                "Clancy v2.0.1",
+                "Clancy v2.0.1 (ka1qux): FSR 4 Lite/INT8, XeSS FG 2x-4x, render neural RX 7000/9000, cache 2 GB texturas, VISE nativo (mods\\vise) e cache_clancy isolado.",
+                "v2.0.1",
+                "AMD / NVIDIA / Arc",
+                _clancyExe,
+                false));
             list.Add(MakeRtCard(RT_CUSTOM, "Personalizado (.exe)", "Personalizado", "Qualquer executável compatível externo escolhido manualmente.", "Externo", "Qualquer GPU", customPath, false));
 
             return list;
@@ -722,7 +766,8 @@ namespace MenyooInstantLauncher
             string rtExe = ResolveRuntimeExe(out d, out n, out l);
             string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
             string nativeModsDir = ResolveNativeModsDir(rtDir, _rootDir, l);
-            bool viEmotesInRt = IsViEmotesInstalledInDir(rtDir);
+            string viseRootDir = IsClancyRuntimePath(rtExe) ? ResolveViseRootDir(rtDir, nativeModsDir) : rtDir;
+            bool viEmotesInRt = IsViEmotesInstalledInDir(viseRootDir) || IsViEmotesInstalledInDir(rtDir);
             string viEmotesZip = ResolveViEmotesZipPath();
             bool hasViEmotes = viEmotesInRt || !string.IsNullOrEmpty(viEmotesZip);
             var communityMods = DetectCommunityMods(rtDir, nativeModsDir);
@@ -740,41 +785,103 @@ namespace MenyooInstantLauncher
                 { "pandaMartEnabled", GetBool(_config, "pandaMart", false) },
                 { "hasViEmotes", hasViEmotes },
                 { "viEmotesInActiveRuntime", viEmotesInRt },
-                { "viEmotesSource", viEmotesInRt ? rtDir : viEmotesZip },
+                { "viEmotesSource", viEmotesInRt ? viseRootDir : viEmotesZip },
                 { "communityMods", communityMods }
             };
+        }
+
+        public static string ResolveViseRootDir(string runtimeDir, string nativeModsDir)
+        {
+            if (!string.IsNullOrEmpty(nativeModsDir))
+            {
+                string nmVise = Path.Combine(nativeModsDir, "vise");
+                if (Directory.Exists(nmVise)) return nmVise;
+            }
+            if (!string.IsNullOrEmpty(runtimeDir))
+            {
+                string clean = runtimeDir.TrimEnd('\\', '/');
+                if (string.Equals(Path.GetFileName(clean), "bin", StringComparison.OrdinalIgnoreCase))
+                {
+                    string parent = Path.GetDirectoryName(clean);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        string clancyVise = Path.Combine(parent, "mods", "vise");
+                        if (Directory.Exists(clancyVise)) return clancyVise;
+                    }
+                }
+            }
+            return runtimeDir ?? "";
         }
 
         public static Dictionary<string, object> DetectCommunityMods(string runtimeDir, string nativeModsDir)
         {
             string rt = runtimeDir ?? "";
             string nm = nativeModsDir ?? "";
-            bool hasFocusLoot = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "FocusLoot.asi"));
-            bool hasLarpBot = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "tracker_hack.luau"));
-            bool hasHomeSweetHome = !string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "HomeSweetHome.dll"));
-            bool hasFishMarket = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "fish-market.asi"));
-            bool hasWebShooters = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "web_swing.luau"));
-            bool hasHelpMe = !string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "scripts", "helpme.luau"));
+
+            // Resolve VISE plugins/scripts across both standard runtimeDir AND Clancy's <clancyRoot>\mods\vise\
+            var viseRoots = new List<string>();
+            if (!string.IsNullOrEmpty(rt)) viseRoots.Add(rt);
+            if (!string.IsNullOrEmpty(nm))
+            {
+                string nmVise = Path.Combine(nm, "vise");
+                if (!viseRoots.Contains(nmVise)) viseRoots.Add(nmVise);
+            }
+            if (!string.IsNullOrEmpty(rt))
+            {
+                string cleanRt = rt.TrimEnd('\\', '/');
+                if (string.Equals(Path.GetFileName(cleanRt), "bin", StringComparison.OrdinalIgnoreCase))
+                {
+                    string parent = Path.GetDirectoryName(cleanRt);
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        string clancyVise = Path.Combine(parent, "mods", "vise");
+                        if (!viseRoots.Contains(clancyVise)) viseRoots.Add(clancyVise);
+                    }
+                }
+            }
+
+            Func<string, string, bool> hasViseFile = (subFolder, fileName) =>
+            {
+                foreach (string vr in viseRoots)
+                {
+                    if (!string.IsNullOrEmpty(vr) && File.Exists(Path.Combine(vr, subFolder, fileName)))
+                        return true;
+                }
+                return false;
+            };
+
+            bool hasFocusLoot = hasViseFile("plugins", "FocusLoot.asi");
+            bool hasLarpBot = hasViseFile("scripts", "tracker_hack.luau");
+            bool hasHomeSweetHome = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "HomeSweetHome.dll"))) ||
+                                    (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "HomeSweetHome.dll")));
+            bool hasFishMarket = hasViseFile("plugins", "fish-market.asi");
+            bool hasWebShooters = hasViseFile("scripts", "web_swing.luau");
+            bool hasHelpMe = hasViseFile("scripts", "helpme.luau");
             bool hasFightClub = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "fight_club.dll"))) ||
                                 (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "fight_club.dll")));
-            bool hasLeonidaPatrol = !string.IsNullOrEmpty(rt) &&
-                                    File.Exists(Path.Combine(rt, "plugins", "leonida_native.asi")) &&
-                                    File.Exists(Path.Combine(rt, "scripts", "leonida_patrol.luau"));
+            bool hasLeonidaPatrol = hasViseFile("plugins", "leonida_native.asi") &&
+                                    hasViseFile("scripts", "leonida_patrol.luau");
             bool hasSpotifyRadio = (!string.IsNullOrEmpty(nm) && File.Exists(Path.Combine(nm, "vi_radio.asi"))) ||
                                    (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "mods", "vi_radio.asi"))) ||
-                                   (!string.IsNullOrEmpty(rt) && File.Exists(Path.Combine(rt, "plugins", "vi_radio.asi")));
+                                   hasViseFile("plugins", "vi_radio.asi");
+            bool hasTheContractor = hasViseFile("scripts", "contractor.luau") &&
+                                    hasViseFile("plugins", "contractor-pay.asi");
+            bool hasEnrageVi = hasViseFile("scripts", "enrage_vi.luau") &&
+                               hasViseFile("plugins", "phone-kit.asi");
 
             var items = new List<Dictionary<string, object>>
             {
-                new Dictionary<string, object> { { "id", "focusLoot" }, { "name", "FocusLoot" }, { "version", "v3.1.1" }, { "repo", "blakceyes/FocusLoot" }, { "kind", "VISE/ViceHook ASI" }, { "trigger", "Foco/Loot automático" }, { "installed", hasFocusLoot } },
+                new Dictionary<string, object> { { "id", "focusLoot" }, { "name", "FocusLoot" }, { "version", "v3.1.3-test" }, { "repo", "blakceyes/FocusLoot" }, { "kind", "VISE/ViceHook ASI" }, { "trigger", "WallQuery 20m + Foco" }, { "installed", hasFocusLoot } },
                 new Dictionary<string, object> { { "id", "larpBot" }, { "name", "larp-bot" }, { "version", "v1.7.1-beta" }, { "repo", "YeokiNoewChi/larp-bot" }, { "kind", "VISE Luau" }, { "trigger", "Tracker Hack + Clima Vivo" }, { "installed", hasLarpBot } },
-                new Dictionary<string, object> { { "id", "homeSweetHome" }, { "name", "Home Sweet Home" }, { "version", "v0.4.0" }, { "repo", "sjackp/Home-Sweet-Home" }, { "kind", "Native DLL" }, { "trigger", "Ctrl+Shift+F8 (Casas)" }, { "installed", hasHomeSweetHome } },
+                new Dictionary<string, object> { { "id", "homeSweetHome" }, { "name", "Home Sweet Home" }, { "version", "v0.4.1" }, { "repo", "sjackp/Home-Sweet-Home" }, { "kind", "Native DLL" }, { "trigger", "Ctrl+Shift+F8 / F12" }, { "installed", hasHomeSweetHome } },
                 new Dictionary<string, object> { { "id", "fishMarket" }, { "name", "Fish Market" }, { "version", "v1.1.0" }, { "repo", "dalthran/fish-market-simple" }, { "kind", "VISE ASI" }, { "trigger", "Pesca e venda em 64 mercados" }, { "installed", hasFishMarket } },
                 new Dictionary<string, object> { { "id", "webShooters" }, { "name", "GTA-6-Webshooters" }, { "version", "1.0.5" }, { "repo", "dreddsy/GTA-6-Webshooters" }, { "kind", "VISE Luau + Overlay RPF" }, { "trigger", "F8 / LB+Dir + RT (Teia)" }, { "installed", hasWebShooters } },
                 new Dictionary<string, object> { { "id", "helpMe" }, { "name", "HelpMe 911" }, { "version", "v1.1.0" }, { "repo", "keiranross/HelpMe" }, { "kind", "VISE Luau" }, { "trigger", "Contato 911 no Celular" }, { "installed", hasHelpMe } },
                 new Dictionary<string, object> { { "id", "fightClub" }, { "name", "Fight Club VI" }, { "version", "v0.3.13-beta" }, { "repo", "eyedeuh/Fight-Club-VI" }, { "kind", "Native DLL" }, { "trigger", "3 Clubes após 22h (Abel)" }, { "installed", hasFightClub } },
-                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.6" }, { "repo", "Zockernext/leonida-patrol" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Alt+P / LB+Baixo (Polícia)" }, { "installed", hasLeonidaPatrol } },
-                new Dictionary<string, object> { { "id", "spotifyRadio" }, { "name", "Spotify Radio Nativo" }, { "version", "v0.3.4-rc.2" }, { "repo", "c4k3ss/GTA-VI-Spotify-Radio" }, { "kind", "Native ASI (mods\\)" }, { "trigger", "Roda de Rádio · D-Pad Esq + B/X" }, { "installed", hasSpotifyRadio } }
+                new Dictionary<string, object> { { "id", "leonidaPatrol" }, { "name", "Leonida Patrol" }, { "version", "v1.1.13" }, { "repo", "Winty-Fresh/leonida-patrol-reup" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Alt+P / LB+Baixo (Polícia)" }, { "installed", hasLeonidaPatrol } },
+                new Dictionary<string, object> { { "id", "spotifyRadio" }, { "name", "Spotify Radio Nativo" }, { "version", "v0.3.4-rc.2" }, { "repo", "c4k3ss/GTA-VI-Spotify-Radio" }, { "kind", "Native ASI (mods\\)" }, { "trigger", "Roda de Rádio · D-Pad Esq + B/X" }, { "installed", hasSpotifyRadio } },
+                new Dictionary<string, object> { { "id", "theContractor" }, { "name", "The Contractor" }, { "version", "v2.0-beta.9.1" }, { "repo", "ZazaTsar/the-contractor" }, { "kind", "VISE ASI + Luau" }, { "trigger", "Celular / RB / Q (Contratos & Disfarces)" }, { "installed", hasTheContractor } },
+                new Dictionary<string, object> { { "id", "enrageVi" }, { "name", "enRAGE VI (Nêmesis)" }, { "version", "v0.1.0-alpha.6" }, { "repo", "peva3/enrage-vi" }, { "kind", "VISE Luau + phone-kit v0.3.0" }, { "trigger", "App GRUDGE + Recrutas · F9 Provocar" }, { "installed", hasEnrageVi } }
             };
 
             int count = 0;
@@ -885,6 +992,8 @@ namespace MenyooInstantLauncher
             bool d, n, l;
             string rtExe = ResolveRuntimeExe(out d, out n, out l);
             string rtDir = !string.IsNullOrEmpty(rtExe) && File.Exists(rtExe) ? (Path.GetDirectoryName(rtExe) ?? _binDir) : _binDir;
+            string nativeModsDir = ResolveNativeModsDir(rtDir, _rootDir, l);
+            string targetViseDir = IsClancyRuntimePath(rtExe) ? Path.Combine(nativeModsDir, "vise") : rtDir;
             if (!Directory.Exists(rtDir))
                 throw new InvalidOperationException("Pasta do emulador ativo não encontrada: " + rtDir);
 
@@ -916,17 +1025,17 @@ namespace MenyooInstantLauncher
                 }
             }
 
-            int count = ExtractViEmotesZipToRuntime(zipPath, rtDir);
-            EnsureViseOverlayEnabled(Path.Combine(rtDir, "vise.ini"));
-            EmitLog(string.Format("[VI-Emotes v1.2.1] Sincronizado ({0} arquivos) em {1} (segure B no teclado ou D-Pad Esq no controle).", count, rtDir));
+            int count = ExtractViEmotesZipToRuntime(zipPath, targetViseDir);
+            EnsureViseOverlayEnabled(Path.Combine(targetViseDir, "vise.ini"));
+            EmitLog(string.Format("[VI-Emotes v2.0.1] Sincronizado ({0} arquivos) em {1} (segure B no teclado ou D-Pad Esq no controle).", count, targetViseDir));
             return new Dictionary<string, object>
             {
                 { "installed", true },
                 { "downloaded", downloaded },
                 { "files", count },
-                { "targetDir", rtDir },
+                { "targetDir", targetViseDir },
                 { "suite", GetSuiteStatus() },
-                { "message", string.Format("VI-Emotes v1.2.1 pronto em {0} ({1} arquivos verificados).", rtDir, count) }
+                { "message", string.Format("VI-Emotes v2.0.1 pronto em {0} ({1} arquivos verificados).", targetViseDir, count) }
             };
         }
 
@@ -2023,6 +2132,7 @@ namespace MenyooInstantLauncher
             {
                 { "cache", InspectSingleDir(Path.Combine(_rootDir, "cache")) },
                 { "cacheBogdy", InspectSingleDir(Path.Combine(_rootDir, "cache_bogdy")) },
+                { "cacheClancy", InspectSingleDir(Path.Combine(_rootDir, "cache_clancy")) },
                 { "cacheLmb", InspectSingleDir(Path.Combine(_rootDir, "cache_lmb")) },
                 { "cacheKelvaroq", InspectSingleDir(Path.Combine(_rootDir, "cache_kelvaroq")) },
                 { "cacheLarpAmd", InspectSingleDir(Path.Combine(_rootDir, "cache_larp_amd")) },
@@ -2068,6 +2178,7 @@ namespace MenyooInstantLauncher
             var targets = new List<string>();
             if (t == "cache") targets.Add("cache");
             else if (t == "cache_bogdy") targets.Add("cache_bogdy");
+            else if (t == "cache_clancy") targets.Add("cache_clancy");
             else if (t == "cache_lmb") targets.Add("cache_lmb");
             else if (t == "cache_kelvaroq") targets.Add("cache_kelvaroq");
             else if (t == "cache_larp_amd") targets.Add("cache_larp_amd");
@@ -2219,10 +2330,11 @@ namespace MenyooInstantLauncher
                 EnsureHighPerformanceGpuPreference(runtimeExe);
 
                 string runtimeDir = Path.GetDirectoryName(runtimeExe) ?? _binDir;
+                bool isClancy = IsClancyRuntimePath(runtimeExe);
                 int modMenu = GetInt(_config, "modMenu", MOD_MENYOO_ONLY);
                 bool menyooOn = modMenu == MOD_MENYOO_ONLY || modMenu == MOD_MENYOO_PLUS_VISE_SCRIPTS;
 
-                SyncMenyooAndMods(runtimeDir, modMenu, menyooOn, isLarp);
+                SyncMenyooAndMods(runtimeDir, modMenu, menyooOn, isLarp, isClancy);
 
                 string logsDir = Path.Combine(_rootDir, "logs");
                 Directory.CreateDirectory(logsDir);
@@ -2236,10 +2348,12 @@ namespace MenyooInstantLauncher
 
                 bool skipIntro = GetBool(_config, "skipIntro", true);
                 string streamBudget = GetStr(_config, "streamBudget", "0");
-                string cliArgs = string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
-                if (isLarp && !string.IsNullOrEmpty(streamBudget) && streamBudget != "0")
+                string cliArgs = isClancy
+                    ? string.Format("run \"{0}\" --execute --console {1}", gameExe, mode)
+                    : string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
+                if (!isClancy && isLarp && !string.IsNullOrEmpty(streamBudget) && streamBudget != "0")
                     cliArgs += " --stream-budget " + streamBudget;
-                if (isLarp && skipIntro) cliArgs += " -- -skipToIIS";
+                if (!isClancy && isLarp && skipIntro) cliArgs += " -- -skipToIIS";
 
                 var psi = new ProcessStartInfo
                 {
@@ -2293,6 +2407,7 @@ namespace MenyooInstantLauncher
             bool isVodka = string.Equals(cacheFolderName, "cache_vodka", StringComparison.OrdinalIgnoreCase);
             bool isLarpAmd = string.Equals(cacheFolderName, "cache_larp_amd", StringComparison.OrdinalIgnoreCase);
             bool isBogdy = string.Equals(cacheFolderName, "cache_bogdy", StringComparison.OrdinalIgnoreCase);
+            bool isClancy = string.Equals(cacheFolderName, "cache_clancy", StringComparison.OrdinalIgnoreCase);
             bool isKelvaroq = string.Equals(cacheFolderName, "cache_kelvaroq", StringComparison.OrdinalIgnoreCase);
             bool isLmb = string.Equals(cacheFolderName, "cache_lmb", StringComparison.OrdinalIgnoreCase);
             EmitLog(string.Format("[Cache] Diretório isolado ativo para {0}: {1}", Path.GetFileName(runtimeExe), cacheDir));
@@ -2540,6 +2655,22 @@ namespace MenyooInstantLauncher
                 }
             }
 
+            // Clancy v2.0.1 (shared Story saves via CLANCY_DATA_DIR, isolated cache_clancy, native VISE via CLANCY_VISE)
+            if (isClancy)
+            {
+                int modMenuVal = GetInt(_config, "modMenu", MOD_MENYOO_ONLY);
+                bool clancyViseOn = modMenuVal == MOD_VISE_ONLY || modMenuVal == MOD_MENYOO_PLUS_VISE_SCRIPTS;
+                psi.EnvironmentVariables["CLANCY_DATA_DIR"] = dataDir;
+                psi.EnvironmentVariables["CLANCY_CACHE_DIR"] = cacheDir;
+                psi.EnvironmentVariables["CLANCY_VISE"] = clancyViseOn ? "1" : "0";
+                if (modMenuVal == MOD_NONE)
+                {
+                    psi.EnvironmentVariables["CLANCY_NO_MODS"] = "1";
+                }
+                EmitLog(string.Format("[Clancy v2.0.1] Perfil ativo: CLANCY_DATA_DIR={0} | CLANCY_CACHE_DIR={1} | CLANCY_VISE={2}{3}",
+                    dataDir, cacheDir, clancyViseOn ? "1" : "0", modMenuVal == MOD_NONE ? " | CLANCY_NO_MODS=1" : ""));
+            }
+
             // Menyoo DX12
             psi.EnvironmentVariables["MENYOO_DX12"] = menyooOn ? "1" : "0";
             psi.EnvironmentVariables["MENYOO_DX12_LIVE_HOOKS"] = menyooOn ? "1" : "0";
@@ -2618,13 +2749,14 @@ namespace MenyooInstantLauncher
             if (idx == RT_VICTORY_BOGDY) { isLarp = true; return _bogdyExe; }
             if (idx == RT_KELVAROQ) { isLarp = true; return _kelvaroqExe; }
             if (idx == RT_LMB) { isLarp = true; return _lmbExe; }
+            if (idx == RT_CLANCY) { isLarp = true; return _clancyExe; }
             if (idx == RT_CUSTOM)
             {
                 string custom = GetStr(_config, "customRuntime", "").Trim().Trim('"');
                 string fn = Path.GetFileName(custom).ToLowerInvariant();
                 isDarner = fn.Contains("darner");
                 isNextena = (fn.Contains("victory") && !IsBogdyRuntimePath(custom)) || fn.Contains("nextena");
-                isLarp = fn.Contains("larp") || fn.Contains("vodka") || IsBogdyRuntimePath(custom) || IsKelvaroqRuntimePath(custom) || IsLmbRuntimePath(custom);
+                isLarp = fn.Contains("larp") || fn.Contains("vodka") || IsBogdyRuntimePath(custom) || IsKelvaroqRuntimePath(custom) || IsLmbRuntimePath(custom) || IsClancyRuntimePath(custom);
                 return custom;
             }
             bool pickDarner = (idx == RT_DARNER) || (idx == RT_AUTO && _hw.IsNvidia);
@@ -2634,7 +2766,7 @@ namespace MenyooInstantLauncher
             return _nextenaExe;
         }
 
-        private void SyncMenyooAndMods(string runtimeDir, int modMenu, bool menyooOn, bool isLarp)
+        private void SyncMenyooAndMods(string runtimeDir, int modMenu, bool menyooOn, bool isLarp, bool isClancy)
         {
             string dstDll = Path.Combine(runtimeDir, "dxgi.dll");
             string dstDisabled = Path.Combine(runtimeDir, "dxgi.dll.menyoo_disabled");
@@ -2689,37 +2821,50 @@ namespace MenyooInstantLauncher
             bool viseCoreOn = modMenu == MOD_VISE_ONLY || modMenu == MOD_MENYOO_PLUS_VISE_SCRIPTS;
             bool viseMenuOn = modMenu == MOD_VISE_ONLY;
 
-            string modsDir = isLarp ? Path.Combine(runtimeDir, "mods") : Path.Combine(_rootDir, "mods");
+            string nativeModsDir = ResolveNativeModsDir(runtimeDir, _rootDir, isLarp);
+            string modsDir = isClancy ? nativeModsDir : (isLarp ? Path.Combine(runtimeDir, "mods") : Path.Combine(_rootDir, "mods"));
             Directory.CreateDirectory(modsDir);
             ToggleFileState(Path.Combine(modsDir, "Kerosene.asi"), Path.Combine(modsDir, "Kerosene.asi.disabled"), keroseneOn);
+
+            // Clancy loads VISE natively from <clancyRoot>\mods\vise\ and REFUSES VISE if xinput1_4.dll proxy is present
+            string viseTargetDir = isClancy ? Path.Combine(nativeModsDir, "vise") : runtimeDir;
+            if (isClancy)
+            {
+                Directory.CreateDirectory(viseTargetDir);
+                ToggleFileState(Path.Combine(runtimeDir, "xinput1_4.dll"), Path.Combine(runtimeDir, "xinput1_4.dll.clancy_disabled"), false);
+                ToggleFileState(Path.Combine(viseTargetDir, "xinput1_4.dll"), Path.Combine(viseTargetDir, "xinput1_4.dll.clancy_disabled"), false);
+            }
 
             bool pandaMartOn = GetBool(_config, "pandaMart", false);
             string viseSrc = Path.Combine(_binDir, "vise");
             if (Directory.Exists(viseSrc) && viseCoreOn)
             {
-                // Sync matching VISE v0.9.0 core, proxy, ViceHook 0.17.0 compat (157 exports), profiles, plugins & locales
-                foreach (string vf in new[] { "vise_core.dll", "xinput1_4.dll", "ViceHook.dll" })
+                // Sync matching VISE core, ViceHook compat, profiles, plugins & locales (NEVER inject xinput1_4.dll into Clancy!)
+                string[] viseBinaries = isClancy
+                    ? new[] { "vise_core.dll", "ViceHook.dll" }
+                    : new[] { "vise_core.dll", "xinput1_4.dll", "ViceHook.dll" };
+                foreach (string vf in viseBinaries)
                 {
                     string srcF = Path.Combine(viseSrc, vf);
                     if (File.Exists(srcF))
                     {
-                        try { CopyFileIfChanged(srcF, Path.Combine(runtimeDir, vf)); } catch { }
+                        try { CopyFileIfChanged(srcF, Path.Combine(viseTargetDir, vf)); } catch { }
                     }
                 }
                 string srcViseIni = Path.Combine(viseSrc, "vise.ini");
-                string dstViseIni = Path.Combine(runtimeDir, "vise.ini");
+                string dstViseIni = Path.Combine(viseTargetDir, "vise.ini");
                 if (File.Exists(srcViseIni) && !File.Exists(dstViseIni))
                 {
                     try { File.Copy(srcViseIni, dstViseIni, false); } catch { }
                 }
                 EnsureViseOverlayEnabled(dstViseIni);
-                SyncVisePhoneAppScripts(viseSrc, runtimeDir, pandaMartOn);
+                SyncVisePhoneAppScripts(viseSrc, viseTargetDir, pandaMartOn);
                 string srcProfiles = Path.Combine(viseSrc, "profiles");
                 if (Directory.Exists(srcProfiles))
                 {
-                    try { CopyDirectoryPreserveExisting(srcProfiles, Path.Combine(runtimeDir, "profiles"), true); } catch { }
+                    try { CopyDirectoryPreserveExisting(srcProfiles, Path.Combine(viseTargetDir, "profiles"), true); } catch { }
                 }
-                string plugDir = Path.Combine(runtimeDir, "plugins");
+                string plugDir = Path.Combine(viseTargetDir, "plugins");
                 Directory.CreateDirectory(plugDir);
                 string srcPlugDir = Path.Combine(viseSrc, "plugins");
                 if (Directory.Exists(srcPlugDir))
@@ -2757,21 +2902,21 @@ namespace MenyooInstantLauncher
                         "log_first_hits = true\r\n" +
                         "allow_rpf_overrides = true\r\n" +
                         "max_files = 65536\r\n";
-                    AtomicWriteText(Path.Combine(runtimeDir, "vise-vfs.ini"), vfsIni);
+                    AtomicWriteText(Path.Combine(viseTargetDir, "vise-vfs.ini"), vfsIni);
                 }
                 catch { }
-                try { _streamMods.SyncStreamModsToRuntimeDir(runtimeDir); } catch { }
+                try { _streamMods.SyncStreamModsToRuntimeDir(viseTargetDir); } catch { }
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), viseMenuOn);
             }
             else
             {
-                string plugDir = Path.Combine(runtimeDir, "plugins");
+                string plugDir = Path.Combine(viseTargetDir, "plugins");
                 ToggleFileState(Path.Combine(plugDir, "vise-menu.asi"), Path.Combine(plugDir, "vise-menu.asi.disabled"), false);
                 // If VISE core is already installed in this runtime (e.g. for VFS/scripts), keep MarketEmpire phone app & overlay synced
-                if (File.Exists(Path.Combine(runtimeDir, "vise_core.dll")))
+                if (File.Exists(Path.Combine(viseTargetDir, "vise_core.dll")))
                 {
-                    EnsureViseOverlayEnabled(Path.Combine(runtimeDir, "vise.ini"));
-                    SyncVisePhoneAppScripts(viseSrc, runtimeDir, pandaMartOn);
+                    EnsureViseOverlayEnabled(Path.Combine(viseTargetDir, "vise.ini"));
+                    SyncVisePhoneAppScripts(viseSrc, viseTargetDir, pandaMartOn);
                 }
             }
 
@@ -3039,6 +3184,7 @@ namespace MenyooInstantLauncher
             var targets = new[]
             {
                 Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
+                Tuple.Create("Clancy (AMD/NV/Arc)", "ka1qux/clancy-larp", "v2.0.1"),
                 Tuple.Create("larp-more-better (LMB)", "larp-more-better/larp-more-better", "v0.8.1"),
                 Tuple.Create("Kelvaroq (AMD/NV/Arc)", "fablinoo/kelvaroq", "v0.3.1-test.46"),
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
@@ -3047,14 +3193,16 @@ namespace MenyooInstantLauncher
                 Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.8"),
                 Tuple.Create("GTA VI Spotify Radio", "c4k3ss/GTA-VI-Spotify-Radio", "v0.3.4-rc.2"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v2.0.1"),
-                Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.1"),
+                Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.3-test"),
                 Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.7.1-beta"),
-                Tuple.Create("Home Sweet Home (Casas)", "sjackp/Home-Sweet-Home", "v0.4.0"),
+                Tuple.Create("Home Sweet Home (Casas)", "sjackp/Home-Sweet-Home", "v0.4.1"),
                 Tuple.Create("Fish Market (Pesca)", "dalthran/fish-market-simple", "v1.1.0"),
                 Tuple.Create("GTA-6-Webshooters", "dreddsy/GTA-6-Webshooters", "1.0.5"),
                 Tuple.Create("HelpMe (911 Emergências)", "keiranross/HelpMe", "v1.1.0"),
                 Tuple.Create("Fight Club VI (Lutas)", "eyedeuh/Fight-Club-VI", "v0.3.13-beta"),
-                Tuple.Create("Leonida Patrol (Polícia)", "Zockernext/leonida-patrol", "v1.1.6"),
+                Tuple.Create("Leonida Patrol (Polícia)", "Winty-Fresh/leonida-patrol-reup", "v1.1.13"),
+                Tuple.Create("The Contractor (Hitman)", "ZazaTsar/the-contractor", "v2.0-beta.9.1"),
+                Tuple.Create("enRAGE VI (Nêmesis)", "peva3/enrage-vi", "v0.1.0-alpha.6"),
                 Tuple.Create("PandaMart (Loja Celular)", "Leering/PandaMart", "v6.5"),
                 Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
