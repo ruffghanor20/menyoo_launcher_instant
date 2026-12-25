@@ -6,6 +6,16 @@ Launcher nativo Windows x64 (`.NET Framework 4.x`) **All-in-One (executável ún
 
 ---
 
+## Novidades da v2.7.3
+
+* **Atualização de Natal (24/12/2026) — Emulador, Plataforma & Mods (SHA-256 + PE verificados):**
+  * **Clancy `v2.1.0`** (`ka1qux/clancy-larp`): correção definitiva dos travamentos/freezes introduzidos na 2.0, detecção automática em `Downloads\Clancy-2.1.0\bin\clancy.exe` com `D3D12 1.620.2`, FSR, VISE nativo (`mods\vise\`) e `cache_clancy\`;
+  * **VISE `v0.9.10`** (`letilav0/VISE`, SHA-256 verificado): embutido em `bin\vise\` e sincronizado com `max_source_bytes = 524288` para comportar scripts Luau grandes (como `larp-bot v1.8.4`);
+  * **hdr-larp `v1.6.0`** (`sov87/hdr-larp`): integração oficial da biblioteca RenoDX HLSL;
+  * **Mods atualizados para versões estáveis:** **GTA VI Spotify Radio `v0.3.4`** *(com `auto_update = off` por segurança e fix de Defender/cortes)*, **FocusLoot `v3.1.3`**, **larp-bot `v1.8.4`** *(com `exchange_hud.luau` + tradução PT-BR)* e **Fish Market `v1.6.4`** *(guardar/vender em qualquer lugar + suporte DualSense/VODKA/LMB)*.
+
+---
+
 ## Novidades da v2.7.2
 
 * **Barra superior mais limpa:** removida a opção **UI Clássica** do cabeçalho da interface Vice Neon 2.0 *(mantendo apenas o fallback interno por linha de comando `--legacy-ui` caso o WebView2 não esteja disponível)*.

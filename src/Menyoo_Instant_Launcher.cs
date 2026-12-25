@@ -19,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.7.2";
+        public const string AppVersion = "2.7.3";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -495,7 +495,7 @@ namespace MenyooInstantLauncher
                     vIniAfter.Contains("enable_overlay = true") &&
                     vIniAfter.Contains("enable_luau_watch = true") &&
                     vIniAfter.Contains("frame_gen_compat = auto") &&
-                    vIniAfter.Contains("max_source_bytes = 262144") &&
+                    vIniAfter.Contains("max_source_bytes = 524288") &&
                     File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "assets", "market_empire_icon.png")) &&
                     File.Exists(Path.Combine(vDst, "scripts", "lib", "phone_app.luau"));
@@ -1553,11 +1553,11 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner v2026.12.12 / VODKA v0.7.7 / Clancy v2.0.1 / LMB v0.8.1 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.7 / Clancy v2.1.0 / LMB v0.8.1 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.0.1 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 | {0} | FSR 4", console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.1.0 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.0.1 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 ({0}) | {1} | FSR 3.1/XeSS", GpuArch, console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.1.0 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 ({0}) | {1} | FSR 3.1/XeSS", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -1742,8 +1742,10 @@ namespace MenyooInstantLauncher
             });
             _clancyExe = DetectFirstExistingExe(new[]
             {
+                Path.Combine(downloads, "Clancy-2.1.0", "bin", "clancy.exe"),
                 Path.Combine(downloads, "Clancy-2.0.1", "bin", "clancy.exe"),
                 Path.Combine(downloads, "Clancy", "bin", "clancy.exe"),
+                Path.Combine(desktop, "Clancy-2.1.0", "bin", "clancy.exe"),
                 Path.Combine(desktop, "Clancy-2.0.1", "bin", "clancy.exe"),
                 Path.Combine(_binDir, "runtimes", "clancy", "bin", "clancy.exe")
             });
@@ -2055,7 +2057,7 @@ namespace MenyooInstantLauncher
                 "VIctory-Bogdy v2.6.0 (AMD Night Barrier + BOGDY_* + cache_bogdy)",
                 "Kelvaroq v0.3.1-test.46 (Rust GPL-3.0 + AMD FPS Fix + cache_kelvaroq)",
                 "larp-more-better v0.8.1 (LMB + Fix Texturas/Reflexos + cache_lmb)",
-                "Clancy v2.0.1 (FSR 4 Lite/INT8 + XeSS FG + VISE Nativo + cache_clancy)"
+                "Clancy v2.1.0 (FSR 4 Lite/INT8 + XeSS FG + VISE Nativo + cache_clancy)"
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
 
@@ -3260,8 +3262,8 @@ namespace MenyooInstantLauncher
             {
                 _txtCustomRuntime.Text = _clancyExe;
                 _lblRtHint.Text = File.Exists(_clancyExe)
-                    ? "Clancy v2.0.1 pronto (FSR 4 Lite/INT8, XeSS FG 2x-4x, VISE nativo mods\\vise e cache_clancy isolado)."
-                    : "Clancy nao encontrado em Downloads\\Clancy-2.0.1\\bin\\clancy.exe.";
+                    ? "Clancy v2.1.0 pronto (fix freezes 2.0, FSR 4 Lite/INT8, XeSS FG 2x-4x, VISE nativo mods\\vise e cache_clancy isolado)."
+                    : "Clancy nao encontrado em Downloads\\Clancy-2.1.0\\bin\\clancy.exe.";
             }
             else if (idx == RT_DARNER)
             {

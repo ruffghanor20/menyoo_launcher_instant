@@ -299,8 +299,10 @@ namespace MenyooInstantLauncher
         {
             var candidates = new[]
             {
+                Path.Combine(downloadsDir, "Clancy-2.1.0", "bin", "clancy.exe"),
                 Path.Combine(downloadsDir, "Clancy-2.0.1", "bin", "clancy.exe"),
                 Path.Combine(downloadsDir, "Clancy", "bin", "clancy.exe"),
+                Path.Combine(desktopDir, "Clancy-2.1.0", "bin", "clancy.exe"),
                 Path.Combine(desktopDir, "Clancy-2.0.1", "bin", "clancy.exe"),
                 Path.Combine(desktopDir, "Clancy", "bin", "clancy.exe"),
                 bundledFallback
@@ -684,7 +686,7 @@ namespace MenyooInstantLauncher
             list.Add(MakeRtCard(RT_DARNER, "Darner v2026.12.12.03", "Darner 12.12", "Zero-Preload portátil (DARNER_HOME), DLSS/FSR, DualSense, Heap NV e cache_darner isolado.", "v2026.12.12.03", "NVIDIA / AMD", _darnerExe, _hw.IsNvidia));
             list.Add(MakeRtCard(RT_LARPCITY, "LarpCity v1.3.1-amd", "LarpCity v1.3.1", "Estável com menu F10 PT-BR, FSR 4/3.1, MVFG 2x–4x, mods completos e cache\\ dedicado.", "v1.3.1-amd", "AMD / NVIDIA", _larpCityExe, false));
             list.Add(MakeRtCard(RT_VICTORY_BOGDY, "VIctory-Bogdy v2.6.0", "VIctory-Bogdy 2.6", "AMD Radeon: menos stutters ≥100ms, barreira noturna anti-flicker, rede pós-hang GPU e cache_bogdy isolado.", "v2.6.0", "AMD / NVIDIA", _bogdyExe, false));
-            list.Add(MakeRtCard(RT_LMB, "larp-more-better v0.8.1", "LMB v0.8.1", "Reparo de texturas em streaming (12 GB+ VRAM), fix reflexos cromados/espelhos, sombras D16_S8, hdr-larp v1.5.0 e cache_lmb.", "v0.8.1", "AMD / NVIDIA", _lmbExe, false));
+            list.Add(MakeRtCard(RT_LMB, "larp-more-better v0.8.1", "LMB v0.8.1", "Reparo de texturas em streaming (12 GB+ VRAM), fix reflexos cromados/espelhos, sombras D16_S8, hdr-larp v1.6.0 e cache_lmb.", "v0.8.1", "AMD / NVIDIA", _lmbExe, false));
             list.Add(MakeRtCard(RT_KELVAROQ, "Kelvaroq v0.3.1-test.46", "Kelvaroq 0.3.1", "Engine Rust moderna (GPL-3.0) com AMD FPS Fix automático (INDIRECT_GUARD=0), FSR/DLSS/XeSS e cache_kelvaroq isolado.", "0.3.1-test.46", "AMD / NVIDIA / Arc", _kelvaroqExe, false));
             list.Add(MakeRtCard(RT_LARP_AMD, "larp-amd v4.7.3", "larp-amd 4.7.3", "Build dedicada AMD Radeon (iceboerg00) com cache_larp_amd isolado, wave_lanes nativo RDNA 3 e Anti-Lag 2.", "v4.7.3", "AMD Radeon", _larpAmdExe, false));
             bool isVodkaRdna = !string.IsNullOrEmpty(_vodkaExe) && _vodkaExe.ToLowerInvariant().Contains("rdna");
@@ -701,10 +703,10 @@ namespace MenyooInstantLauncher
                 _hw.IsAmd && isVodkaRdna));
             list.Add(MakeRtCard(
                 RT_CLANCY,
-                "Clancy v2.0.1",
-                "Clancy v2.0.1",
-                "Clancy v2.0.1 (ka1qux): FSR 4 Lite/INT8, XeSS FG 2x-4x, render neural RX 7000/9000, cache 2 GB texturas, VISE nativo (mods\\vise) e cache_clancy isolado.",
-                "v2.0.1",
+                "Clancy v2.1.0",
+                "Clancy v2.1.0",
+                "Clancy v2.1.0 (ka1qux): correção dos freezes da 2.0, FSR 4 Lite/INT8, XeSS FG 2x-4x, render neural RX 7000/9000, cache 2 GB texturas, VISE nativo (mods\\vise) e cache_clancy isolado.",
+                "v2.1.0",
                 "AMD / NVIDIA / Arc",
                 _clancyExe,
                 false));
@@ -742,7 +744,7 @@ namespace MenyooInstantLauncher
             {
                 new Dictionary<string, object> { { "index", MOD_MENYOO_ONLY }, { "name", "Menyoo DX12 v4.1.2" }, { "shortName", "Menyoo v4.1.2" }, { "description", "Apenas Menyoo SDK v5 com MarketEmpireSensor v3.2 BuckMe $1B (Kerosene/VISE desativados)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_KEROSENE_ONLY }, { "name", "Kerosene v0.10.1" }, { "shortName", "Kerosene" }, { "description", "Apenas Kerosene via ViceHook 0.3.2 (Menyoo desativado — zero conflito)." }, { "shortcut", "F4 / RB + Esq" } },
-                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.9.8 Menu" }, { "shortName", "VISE v0.9.8" }, { "description", "Menu VISE v0.9.8 (PT-BR) + ViceHook compat (201+ exports) + fix stutters + Luau + VFS + Textures + DualSense." }, { "shortcut", "F4 / L1 + Dir" } },
+                new Dictionary<string, object> { { "index", MOD_VISE_ONLY }, { "name", "VISE v0.9.10 Menu" }, { "shortName", "VISE v0.9.10" }, { "description", "Menu VISE v0.9.10 (PT-BR) + ViceHook 0.30.0 + VFS XML/PSIN + Luau + Textures + DualSense." }, { "shortcut", "F4 / L1 + Dir" } },
                 new Dictionary<string, object> { { "index", MOD_MENYOO_PLUS_VISE_SCRIPTS }, { "name", "Menyoo + VISE Scripts/VFS" }, { "shortName", "Menyoo + VISE" }, { "description", "Menyoo v4.1.2 como menu único + motor Luau/VFS do VISE (vise-menu.asi desativado)." }, { "shortcut", "F8 / RB + Baixo" } },
                 new Dictionary<string, object> { { "index", MOD_NONE }, { "name", "Nenhum Mod Menu" }, { "shortName", "Jogo Limpo" }, { "description", "Todos os mod menus desativados (mantém apenas jogo e MediaRadio)." }, { "shortcut", "Mod Menu OFF" } }
             };
@@ -831,16 +833,16 @@ namespace MenyooInstantLauncher
         {
             new CommunityModSpec
             {
-                Id = "focusLoot", Name = "FocusLoot", Version = "v3.1.3-test", Repo = "blakceyes/FocusLoot",
+                Id = "focusLoot", Name = "FocusLoot", Version = "v3.1.3", Repo = "blakceyes/FocusLoot",
                 Kind = "VISE/ViceHook ASI", Trigger = "WallQuery 20m + Foco",
                 Files = new[] { Tuple.Create("vise", @"plugins\FocusLoot.asi") },
                 PrimaryFiles = new[] { Tuple.Create("vise", @"plugins\FocusLoot.asi") }
             },
             new CommunityModSpec
             {
-                Id = "larpBot", Name = "larp-bot", Version = "v1.7.1-beta", Repo = "YeokiNoewChi/larp-bot",
-                Kind = "VISE Luau", Trigger = "Tracker Hack + Clima Vivo",
-                Files = new[] { Tuple.Create("vise", @"scripts\tracker_hack.luau"), Tuple.Create("vise", @"scripts\living_weather.luau") },
+                Id = "larpBot", Name = "larp-bot", Version = "v1.8.4", Repo = "YeokiNoewChi/larp-bot",
+                Kind = "VISE Luau", Trigger = "Tracker Hack + Exchange HUD + Clima Vivo",
+                Files = new[] { Tuple.Create("vise", @"scripts\tracker_hack.luau"), Tuple.Create("vise", @"scripts\living_weather.luau"), Tuple.Create("vise", @"scripts\exchange_hud.luau") },
                 PrimaryFiles = new[] { Tuple.Create("vise", @"scripts\tracker_hack.luau") }
             },
             new CommunityModSpec
@@ -852,8 +854,8 @@ namespace MenyooInstantLauncher
             },
             new CommunityModSpec
             {
-                Id = "fishMarket", Name = "Fish Market", Version = "v1.1.0", Repo = "dalthran/fish-market-simple",
-                Kind = "VISE ASI", Trigger = "Pesca e venda em 64 mercados",
+                Id = "fishMarket", Name = "Fish Market", Version = "v1.6.4", Repo = "dalthran/fish-market-simple",
+                Kind = "VISE ASI", Trigger = "Pesca, guardar e vender em qualquer lugar",
                 Files = new[] { Tuple.Create("vise", @"plugins\fish-market.asi") },
                 PrimaryFiles = new[] { Tuple.Create("vise", @"plugins\fish-market.asi") }
             },
@@ -893,7 +895,7 @@ namespace MenyooInstantLauncher
             },
             new CommunityModSpec
             {
-                Id = "spotifyRadio", Name = "Spotify Radio Nativo", Version = "v0.3.4-rc.2", Repo = "c4k3ss/GTA-VI-Spotify-Radio",
+                Id = "spotifyRadio", Name = "Spotify Radio Nativo", Version = "v0.3.4", Repo = "c4k3ss/GTA-VI-Spotify-Radio",
                 Kind = "Native ASI (mods\\)", Trigger = "Roda de Rádio · D-Pad Esq + B/X",
                 Files = new[] { Tuple.Create("mods", "vi_radio.asi"), Tuple.Create("vise", @"plugins\vi_radio.asi") },
                 PrimaryFiles = new[] { Tuple.Create("mods", "vi_radio.asi") }
@@ -3232,17 +3234,17 @@ namespace MenyooInstantLauncher
                     txt = txt.TrimEnd() + "\r\nframe_gen_compat = auto\r\n";
                 }
 
-                // Ensure large Luau scripts (e.g. Leonida Patrol, larp-bot) never exceed source cap
+                // Ensure large Luau scripts (e.g. Leonida Patrol, larp-bot v1.8.4) never exceed source cap
                 var msb = MaxSourceBytesRegex.Match(txt);
                 if (msb.Success)
                 {
                     int curBytes;
-                    if (int.TryParse(msb.Groups[1].Value, out curBytes) && curBytes < 262144)
-                        txt = MaxSourceBytesRegex.Replace(txt, "max_source_bytes = 262144");
+                    if (int.TryParse(msb.Groups[1].Value, out curBytes) && curBytes < 524288)
+                        txt = MaxSourceBytesRegex.Replace(txt, "max_source_bytes = 524288");
                 }
                 else
                 {
-                    txt = txt.TrimEnd() + "\r\nmax_source_bytes = 262144\r\n";
+                    txt = txt.TrimEnd() + "\r\nmax_source_bytes = 524288\r\n";
                 }
 
                 if (File.Exists(viseIniPath) && string.Equals(txt, orig, StringComparison.Ordinal)) return;
@@ -3457,19 +3459,19 @@ namespace MenyooInstantLauncher
             var targets = new[]
             {
                 Tuple.Create("LarpCity (AMD/NV)", "LarpCity/larp", "v1.3.1-amd"),
-                Tuple.Create("Clancy (AMD/NV/Arc)", "ka1qux/clancy-larp", "v2.0.1"),
+                Tuple.Create("Clancy (AMD/NV/Arc)", "ka1qux/clancy-larp", "v2.1.0"),
                 Tuple.Create("larp-more-better (LMB)", "larp-more-better/larp-more-better", "v0.8.1"),
                 Tuple.Create("Kelvaroq (AMD/NV/Arc)", "fablinoo/kelvaroq", "v0.3.1-test.46"),
                 Tuple.Create("larp-amd (Radeon)", "iceboerg00/larp-amd", "amd-4.7.3"),
                 Tuple.Create("VODKA (NVIDIA/Geral)", "skuza-oss/vodka", "v0.7.7"),
                 Tuple.Create("VODKA-RDNA (AMD)", "VGLALALA/vodka-rdna", "v1.5.0-pre.2"),
-                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.8"),
-                Tuple.Create("GTA VI Spotify Radio", "c4k3ss/GTA-VI-Spotify-Radio", "v0.3.4-rc.2"),
+                Tuple.Create("VISE Script/VFS", "letilav0/VISE", "v0.9.10"),
+                Tuple.Create("GTA VI Spotify Radio", "c4k3ss/GTA-VI-Spotify-Radio", "v0.3.4"),
                 Tuple.Create("VI-Emotes (skicarver522)", "skicarver522/VI-Emotes", "v2.0.1"),
-                Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.3-test"),
-                Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.7.1-beta"),
+                Tuple.Create("FocusLoot (Loot/Rastreio)", "blakceyes/FocusLoot", "v3.1.3"),
+                Tuple.Create("larp-bot (Tracker/Clima)", "YeokiNoewChi/larp-bot", "v1.8.4"),
                 Tuple.Create("Home Sweet Home (Casas)", "sjackp/Home-Sweet-Home", "v0.4.1"),
-                Tuple.Create("Fish Market (Pesca)", "dalthran/fish-market-simple", "v1.1.0"),
+                Tuple.Create("Fish Market (Pesca)", "dalthran/fish-market-simple", "v1.6.4"),
                 Tuple.Create("GTA-6-Webshooters", "dreddsy/GTA-6-Webshooters", "1.0.5"),
                 Tuple.Create("HelpMe (911 Emergências)", "keiranross/HelpMe", "v1.1.0"),
                 Tuple.Create("Fight Club VI (Lutas)", "eyedeuh/Fight-Club-VI", "v0.3.13-beta"),
@@ -3479,7 +3481,7 @@ namespace MenyooInstantLauncher
                 Tuple.Create("PandaMart (Loja Celular)", "Leering/PandaMart", "v6.5"),
                 Tuple.Create("dlssg_sm86 (RTX 20/30)", "sdli1995/dlssg_for_sm86", "0.4.3-bugfix2"),
                 Tuple.Create("Controller Icons", "thyaguster/gta-vi-controller-icons-mod", "v0.8.11"),
-                Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.5.0")
+                Tuple.Create("hdr-larp Addon", "sov87/hdr-larp", "v1.6.0")
             };
 
             // Query all upstream repositories via zero-rate-limit GitHub redirect + Atom feed (no api.github.com 403!)

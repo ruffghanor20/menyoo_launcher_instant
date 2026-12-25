@@ -761,9 +761,9 @@
           '<div class="pill-row">' +
             '<span class="pill ' + (suite.hasMarketEmpirePlugin ? 'ok' : 'warn') + '">' + I.get(suite.hasMarketEmpirePlugin ? 'check' : 'alert') + ' MarketEmpire v3.2 (BuckMe $1B)</span>' +
             '<span class="pill ' + (suite.hasMediaRadioDll ? 'ok' : 'warn') + '">' + I.get(suite.hasMediaRadioDll ? 'check' : 'alert') + ' MediaRadio</span>' +
-            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.8</span>' +
+            '<span class="pill ' + (suite.hasVise ? 'ok' : 'warn') + '">' + I.get(suite.hasVise ? 'check' : 'alert') + ' VISE v0.9.10</span>' +
             '<span class="pill ' + (suite.viEmotesInActiveRuntime ? 'ok' : (suite.hasViEmotes ? 'info' : 'warn')) + '">' + I.get(suite.viEmotesInActiveRuntime ? 'check' : 'alert') + ' VI-Emotes v2.0.1</span>' +
-            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.5.0</span>' +
+            '<span class="pill ' + (suite.hasHdr ? 'ok' : 'warn') + '">' + I.get(suite.hasHdr ? 'check' : 'alert') + ' hdr-larp v1.6.0</span>' +
             '<span class="pill ' + (suite.hasIcons ? 'ok' : 'warn') + '">' + I.get(suite.hasIcons ? 'check' : 'alert') + ' Controller Icons v0.8.11</span>' +
             '<span class="pill ' + (suite.hasPandaMart ? 'ok' : 'warn') + '">' + I.get(suite.hasPandaMart ? 'check' : 'alert') + ' PandaMart v6.5</span>' +
           '</div>' +
@@ -926,7 +926,7 @@
     }
     return '<article class="card span-12">' +
       '<div class="card-head">' +
-        '<div><h2 class="card-title">' + I.get('sparkles') + ' Gerenciador de Mods — Pack Comunidade GTA VI (v2.7.1)</h2>' +
+        '<div><h2 class="card-title">' + I.get('sparkles') + ' Gerenciador de Mods — Pack Comunidade GTA VI (v2.7.3)</h2>' +
         '<div class="small muted">Ative ou desative cada mod individualmente (reversível via <code>.disabled</code> e sincronizado entre VODKA-RDNA, Clancy, LMB e Larp com o jogo fechado).</div></div>' +
         '<span class="pill small ' + badgeCls + '">' + I.get(enabledCount > 0 ? 'check' : 'alert') + ' ' + enabledCount + '/' + installedCount + ' Ativos (' + totalCount + ' total)</span>' +
       '</div>' +
@@ -1405,7 +1405,7 @@
             '<select class="select" id="cacheTargetSel">' +
               '<option value="cache"' + (st.selectedCacheTarget === 'cache' ? ' selected' : '') + '>cache\\ — LarpCity (' + formatBytes(cLarpCity.bytes) + ')</option>' +
               '<option value="cache_bogdy"' + (st.selectedCacheTarget === 'cache_bogdy' ? ' selected' : '') + '>cache_bogdy\\ — VIctory-Bogdy (' + formatBytes(cBogdy.bytes) + ')</option>' +
-              '<option value="cache_clancy"' + (st.selectedCacheTarget === 'cache_clancy' ? ' selected' : '') + '>cache_clancy\\ — Clancy v2.0.1 (' + formatBytes(cClancy.bytes) + ')</option>' +
+              '<option value="cache_clancy"' + (st.selectedCacheTarget === 'cache_clancy' ? ' selected' : '') + '>cache_clancy\\ — Clancy v2.1.0 (' + formatBytes(cClancy.bytes) + ')</option>' +
               '<option value="cache_kelvaroq"' + (st.selectedCacheTarget === 'cache_kelvaroq' ? ' selected' : '') + '>cache_kelvaroq\\ — Kelvaroq (' + formatBytes(cKelvaroq.bytes) + ')</option>' +
               '<option value="cache_lmb"' + (st.selectedCacheTarget === 'cache_lmb' ? ' selected' : '') + '>cache_lmb\\ — larp-more-better (' + formatBytes(cLmb.bytes) + ')</option>' +
               '<option value="cache_larp_amd"' + (st.selectedCacheTarget === 'cache_larp_amd' ? ' selected' : '') + '>cache_larp_amd\\ — larp-amd (' + formatBytes(cLarpAmd.bytes) + ')</option>' +
