@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="vice-neon" data-density="comfortable" data-effects="medium" data-low-power="false" data-animations="true">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>Menyoo Instant Launcher — Vice Neon 2.0</title>
+  <link rel="stylesheet" href="styles/tokens.css?v=252">
+  <link rel="stylesheet" href="styles/layout.css?v=252">
+  <link rel="stylesheet" href="styles/components.css?v=252">
+</head>
+<body>
+  <div class="shell" id="appShell">
+    <!-- Top Bar -->
+    <header class="topbar" role="banner">
+      <div class="topbar-left">
+        <div class="brand-mark" aria-hidden="true">M</div>
+        <span class="brand-name">Menyoo Instant Launcher</span>
+        <span class="version-chip" id="topVersion">v2.5.2</span>
+        <span class="pill accent small" id="topProfileChip" title="Perfil ativo">Perfil padrão</span>
+      </div>
+      <div class="topbar-center" id="topHardwareSummary"></div>
+      <div class="topbar-right">
+        <button class="pill info" id="topUpdatePill" type="button" title="Abrir central de atualizações">
+          <span class="ico" data-icon="refresh"></span>
+          <span id="topUpdateText">Verificando GitHub...</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible Left Sidebar -->
+    <aside class="sidebar" aria-label="Navegação principal">
+      <nav class="nav-list" id="sidebarNav" role="navigation">
+        <button class="nav-btn active" type="button" data-page="inicio" title="Início (Alt+1)">
+          <span class="ico" data-icon="home"></span>
+          <span class="nav-label">Início</span>
+        </button>
+        <button class="nav-btn" type="button" data-page="emulador" title="Emulador & Engine (Alt+2)">
+          <span class="ico" data-icon="cpu"></span>
+          <span class="nav-label">Emulador &amp; Engine</span>
+        </button>
+        <button class="nav-btn" type="button" data-page="graficos" title="Gráficos F10 (Alt+3)">
+          <span class="ico" data-icon="sliders"></span>
+          <span class="nav-label">Gráficos (F10)</span>
+          <span class="nav-badge hidden" id="navGfxDirty">•</span>
+        </button>
+        <button class="nav-btn" type="button" data-page="mods" title="Mods & Suite (Alt+4)">
+          <span class="ico" data-icon="layers"></span>
+          <span class="nav-label">Mods &amp; Suite</span>
+        </button>
+        <button class="nav-btn" type="button" data-page="saves" title="Saves & Manutenção (Alt+5)">
+          <span class="ico" data-icon="harddrive"></span>
+          <span class="nav-label">Saves &amp; Manutenção</span>
+        </button>
+        <button class="nav-btn" type="button" data-page="updates" title="Atualizações (Alt+6)">
+          <span class="ico" data-icon="refresh"></span>
+          <span class="nav-label">Atualizações</span>
+          <span class="nav-badge hidden" id="navUpdateBadge">Novo</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="nav-btn" type="button" id="btnOpenAppearance" title="Aparência e preferências da UI">
+          <span class="ico" data-icon="palette"></span>
+          <span class="nav-label">Aparência da UI</span>
+        </button>
+        <button class="nav-btn" type="button" id="btnToggleSidebar" title="Recolher ou expandir barra lateral">
+          <span class="ico" data-icon="sidebar"></span>
+          <span class="nav-label">Recolher menu</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-view" id="mainView" role="main" tabindex="-1">
+      <section class="page active" id="page-inicio" aria-label="Início"></section>
+      <section class="page" id="page-emulador" aria-label="Emulador e Engine"></section>
+      <section class="page" id="page-graficos" aria-label="Gráficos F10"></section>
+      <section class="page" id="page-mods" aria-label="Mods e Suite"></section>
+      <section class="page" id="page-saves" aria-label="Saves e Manutenção"></section>
+      <section class="page" id="page-updates" aria-label="Atualizações"></section>
+    </main>
+
+    <!-- Persistent Bottom Play Bar -->
+    <footer class="actionbar" role="contentinfo">
+      <div class="actionbar-meta">
+        <div class="actionbar-item">
+          <span class="k">Emulador</span>
+          <span class="v" id="barRuntime">—</span>
+        </div>
+        <div class="actionbar-sep actionbar-hide-sm"></div>
+        <div class="actionbar-item actionbar-hide-sm">
+          <span class="k">Perfil</span>
+          <span class="v" id="barProfile">Padrão</span>
+        </div>
+        <div class="actionbar-sep"></div>
+        <div class="actionbar-item">
+          <span class="k">Prontidão</span>
+          <span class="v" id="barReadiness">Verificando...</span>
+        </div>
+        <span class="pill warn hidden" id="barPendingPill">
+          <span class="ico" data-icon="alert"></span>
+          <span id="barPendingText">Alterações pendentes</span>
+        </span>
+      </div>
+      <div class="actionbar-cta">
+        <button class="btn primary play-bar" id="btnBarPlay" type="button">
+          <span class="ico" data-icon="play"></span>
+          <span id="btnBarPlayText">JOGAR</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Appearance Customization Drawer -->
+  <div class="backdrop drawer-mode" id="appearanceBackdrop" role="dialog" aria-modal="true" aria-label="Personalização da interface">
+    <div class="drawer" id="appearanceDrawer"></div>
+  </div>
+
+  <!-- Confirmation / Input Modal -->
+  <div class="backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-label="Confirmação">
+    <div class="modal" id="modalContent"></div>
+  </div>
+
+  <!-- Toast Host -->
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+
+  <script src="scripts/icons.js?v=252"></script>
+  <script src="scripts/bridge.js?v=252"></script>
+  <script src="scripts/state.js?v=252"></script>
+  <script src="scripts/app.js?v=252"></script>
+</body>
+</html>

@@ -6,6 +6,8 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,7 +19,7 @@ namespace MenyooInstantLauncher
 {
     internal static class Program
     {
-        public const string AppVersion = "2.4.1";
+        public const string AppVersion = "2.7.3";
         public const string GitHubRepo = "ruffghanor20/menyoo_launcher_instant";
         public const string GitHubReleasesUrl = "https://github.com/ruffghanor20/menyoo_launcher_instant/releases/latest";
 
@@ -26,6 +28,9 @@ namespace MenyooInstantLauncher
 
         [DllImport("kernel32.dll")]
         private static extern bool AttachConsole(int dwProcessId);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string lpPathName);
 
         [STAThread]
         private static void Main(string[] args)
@@ -94,10 +99,530 @@ namespace MenyooInstantLauncher
                 return;
             }
 
+            // Headless isolated self-test for bridge security, settings.ini, saves & cache guards (`--self-test <tempDir>`)
+            if (args != null && args.Length >= 2 && args[0] == "--self-test")
+            {
+                AttachConsole(-1);
+                Environment.ExitCode = RunSelfTests(args[1]);
+                return;
+            }
+
+            bool legacyUi = false;
+            string captureDir = null;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "--legacy-ui" || args[i] == "--winforms") legacyUi = true;
+                    else if (args[i] == "--capture-screenshots" && i + 1 < args.Length) captureDir = args[++i];
+                }
+            }
+
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            EmbeddedBundleExtractor.EnsureExtracted(AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\'));
-            Application.Run(new LauncherForm());
+            string rootDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+            EmbeddedBundleExtractor.EnsureExtracted(rootDir);
+
+            if (legacyUi)
+            {
+                Application.Run(new LauncherForm());
+                return;
+            }
+
+            RegisterWebView2Resolver(rootDir);
+            string fallbackReason;
+            bool needFallback = TryRunWebViewUi(rootDir, captureDir, out fallbackReason);
+            if (needFallback && string.IsNullOrEmpty(captureDir))
+            {
+                if (!string.IsNullOrEmpty(fallbackReason) && !fallbackReason.Contains("Troca manual"))
+                {
+                    MessageBox.Show(
+                        fallbackReason + "\n\nAbrindo a interface clássica WinForms de fallback (todas as funcionalidades preservadas).",
+                        "Menyoo Instant Launcher — Fallback WinForms",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                }
+                Application.Run(new LauncherForm());
+            }
+        }
+
+        private static void RegisterWebView2Resolver(string rootDir)
+        {
+            string wvDir = Path.Combine(rootDir, "bin", "webview2");
+            if (Directory.Exists(wvDir))
+            {
+                try { SetDllDirectory(wvDir); } catch { }
+            }
+            AppDomain.CurrentDomain.AssemblyResolve += (s, ev) =>
+            {
+                try
+                {
+                    string asmName = new AssemblyName(ev.Name).Name + ".dll";
+                    string candidate = Path.Combine(wvDir, asmName);
+                    if (File.Exists(candidate)) return Assembly.LoadFrom(candidate);
+                }
+                catch { }
+                return null;
+            };
+        }
+
+        private static string ResolveUiFolder(string rootDir)
+        {
+            string bundled = Path.Combine(rootDir, "bin", "ui");
+            if (File.Exists(Path.Combine(bundled, "index.html"))) return bundled;
+            string devRepo = Path.Combine(rootDir, "src", "UI");
+            if (File.Exists(Path.Combine(devRepo, "index.html"))) return devRepo;
+            string siblingRepo = Path.Combine(rootDir, "menyoo_launcher_instant_repo", "src", "UI");
+            if (File.Exists(Path.Combine(siblingRepo, "index.html"))) return siblingRepo;
+            return bundled;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryRunWebViewUi(string rootDir, string captureDir, out string fallbackReason)
+        {
+            fallbackReason = null;
+            try
+            {
+                string uiFolder = ResolveUiFolder(rootDir);
+                var svc = new LauncherService(rootDir);
+                using (var form = new WebViewHostForm(svc, uiFolder, captureDir))
+                {
+                    Application.Run(form);
+                    if (form.FallbackToLegacyRequested)
+                    {
+                        fallbackReason = form.FallbackReason;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                fallbackReason = "WebView2 indisponível (" + ex.Message + ").";
+                return true;
+            }
+        }
+
+        private static int RunSelfTests(string tempRoot)
+        {
+            int passed = 0;
+            int failed = 0;
+            Action<string, bool, string> check = (name, ok, detail) =>
+            {
+                if (ok) { passed++; Console.WriteLine("[PASS] " + name); }
+                else { failed++; Console.WriteLine("[FAIL] " + name + " :: " + detail); }
+            };
+
+            try
+            {
+                Directory.CreateDirectory(tempRoot);
+                var svc = new LauncherService(tempRoot);
+                var router = new BridgeRouter(svc, null, null, null, null);
+                const string trusted = "https://app.vice.local/index.html";
+
+                // 1. Bridge origin rejection
+                string r1 = router.HandleSyncForTest("https://evil.example/index.html", "{\"v\":1,\"id\":\"1\",\"type\":\"app.bootstrap\",\"payload\":{}}");
+                check("Bridge.RejectUntrustedOrigin", r1.Contains("\"UNTRUSTED_ORIGIN\""), r1);
+
+                // 2. Bridge unknown / arbitrary command rejection
+                string r2 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"2\",\"type\":\"shell.exec\",\"payload\":{\"cmd\":\"calc.exe\"}}");
+                check("Bridge.RejectForbiddenOp", r2.Contains("\"FORBIDDEN_OP\""), r2);
+
+                // 3. Bridge invalid JSON rejection
+                string r3 = router.HandleSyncForTest(trusted, "{broken-json");
+                check("Bridge.RejectMalformedJson", r3.Contains("\"INVALID_JSON\""), r3);
+
+                // 4. Bridge valid bootstrap
+                string r4 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"4\",\"type\":\"app.bootstrap\",\"payload\":{}}");
+                check("Bridge.BootstrapOk", r4.Contains("\"ok\":true") && r4.Contains("\"version\":\"" + AppVersion + "\""), r4);
+
+                // 5. settings.ini comment & unknown key preservation + Ultra FPS RT-Low & MVFG keys
+                string iniDir = Path.Combine(tempRoot, "data", "7952987A");
+                Directory.CreateDirectory(iniDir);
+                string iniPath = Path.Combine(iniDir, "settings.ini");
+                File.WriteAllText(iniPath, "; Original header comment\r\n[picture]\r\n; Keep me\r\nresolution = 1920x1080\r\ncustom_unknown_key = keep_value\r\n[untested]\r\ntexture_quality = high\r\n", new UTF8Encoding(false));
+                string r5 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"5\",\"type\":\"graphics.save\",\"payload\":{\"values\":{\"resolution\":\"2560x1440\",\"antilag2\":\"on\",\"frame_generator\":\"mvfg\",\"frame_generation\":\"3x\",\"bvh_quality\":\"low\",\"rt_directional_shadows\":\"low\",\"async_compute_enabled\":\"on\",\"vrs_enabled\":\"on\"}}}");
+                string savedIni = File.ReadAllText(iniPath, Encoding.UTF8);
+                check("SettingsIni.PreserveCommentsAndUnknownKeys",
+                    r5.Contains("\"ok\":true") && savedIni.Contains("; Original header comment") && savedIni.Contains("; Keep me") &&
+                    savedIni.Contains("custom_unknown_key = keep_value") && savedIni.Contains("resolution = 2560x1440") && savedIni.Contains("antilag2 = on") &&
+                    savedIni.Contains("frame_generator = mvfg") && savedIni.Contains("bvh_quality = low") && savedIni.Contains("vrs_enabled = on"),
+                    savedIni);
+
+                // 6. Named profiles CRUD + atomic launcher-ui.json
+                string r6 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"6\",\"type\":\"profiles.save\",\"payload\":{\"name\":\"Vice Test\",\"config\":{\"runtime\":3,\"console\":\"series-s\",\"modMenu\":0},\"graphics\":{\"resolution\":\"1920x1080\"}}}");
+                check("Profiles.SaveAndAtomicJson", r6.Contains("\"ok\":true") && File.Exists(Path.Combine(tempRoot, "launcher-ui.json")), r6);
+
+                // 7. Save import integrity: empty/.log rejection, nested discovery, pre-backup, copy/verify/swap/rollback safety
+                string activeSaveDir = Path.Combine(tempRoot, "data", "7952987A", "saves");
+                string tidRoot = Path.Combine(tempRoot, "data", "7952987A");
+                string extSaveDir = Path.Combine(tempRoot, "ext_save");
+                string emptySaveDir = Path.Combine(tempRoot, "empty_save");
+                string logOnlySaveDir = Path.Combine(tempRoot, "log_only_save");
+                string nestedLogOnlyParent = Path.Combine(tempRoot, "nested_log_parent");
+                string nestedValidParent = Path.Combine(tempRoot, "nested_valid_parent");
+                Directory.CreateDirectory(activeSaveDir);
+                Directory.CreateDirectory(extSaveDir);
+                Directory.CreateDirectory(emptySaveDir);
+                Directory.CreateDirectory(logOnlySaveDir);
+                Directory.CreateDirectory(Path.Combine(nestedLogOnlyParent, "data", "7952987A", "saves"));
+                Directory.CreateDirectory(Path.Combine(nestedValidParent, "data", "7952987A", "saves"));
+                File.WriteAllText(Path.Combine(activeSaveDir, "slot0.sav"), "OLD_SAVE_DATA");
+                File.WriteAllText(Path.Combine(extSaveDir, "slot0.sav"), "NEW_SAVE_DATA");
+                File.WriteAllText(Path.Combine(extSaveDir, "ignored.log"), "SHOULD_NOT_BE_COPIED");
+                File.WriteAllText(Path.Combine(logOnlySaveDir, "debug.log"), "ONLY_LOG");
+                File.WriteAllText(Path.Combine(nestedLogOnlyParent, "larp.exe"), "DUMMY_PARENT_EXE");
+                File.WriteAllText(Path.Combine(nestedLogOnlyParent, "data", "7952987A", "saves", "trace.log"), "ONLY_LOG_NESTED");
+                File.WriteAllText(Path.Combine(nestedValidParent, "larp.exe"), "DUMMY_PARENT_EXE");
+                File.WriteAllText(Path.Combine(nestedValidParent, "data", "7952987A", "saves", "slot0.sav"), "NESTED_SAVE_DATA");
+                File.WriteAllText(Path.Combine(nestedValidParent, "data", "7952987A", "saves", "run.log"), "IGNORE_ME");
+
+                // 7a. Reject empty folder without touching active save or creating backup
+                bool emptyRejected = false;
+                try { svc.ImportSaveFromDirectory(emptySaveDir, "7952987A"); } catch (InvalidOperationException) { emptyRejected = true; }
+                bool logOnlyRejected = false;
+                try { svc.ImportSaveFromDirectory(logOnlySaveDir, "7952987A"); } catch (InvalidOperationException) { logOnlyRejected = true; }
+                bool nestedLogRejected = false;
+                try { svc.ImportSaveFromDirectory(nestedLogOnlyParent, null); } catch (InvalidOperationException) { nestedLogRejected = true; }
+                int backupsAfterReject = Directory.GetDirectories(tidRoot, "saves_backup_*").Length;
+                check("Saves.RejectEmptyAndLogOnlyWithoutTouchingActive",
+                    emptyRejected && logOnlyRejected && nestedLogRejected && backupsAfterReject == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "empty=" + emptyRejected + " logOnly=" + logOnlyRejected + " nestedLog=" + nestedLogRejected + " bkps=" + backupsAfterReject);
+
+                // 7b. Simulated copy failure leaves active save untouched & cleans temp staging
+                bool copyFailed = false;
+                svc.SaveImportTestHook = stage => { if (stage == "copy") throw new IOException("SIMULATED_COPY_IO_ERROR"); };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException) { copyFailed = true; }
+                svc.SaveImportTestHook = null;
+                int tmpLeftAfterCopy = Directory.GetDirectories(tidRoot, ".saves_import_tmp_*").Length;
+                check("Saves.CopyFailurePreservesActiveAndCleansStaging",
+                    copyFailed && tmpLeftAfterCopy == 0 && Directory.GetDirectories(tidRoot, "saves_backup_*").Length == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "copyFailed=" + copyFailed + " tmpLeft=" + tmpLeftAfterCopy);
+
+                // 7c. Simulated swap failure rolls back original active save cleanly
+                bool swapFailedRolledBack = false;
+                svc.SaveImportTestHook = stage => { if (stage == "swap") throw new IOException("SIMULATED_SWAP_IO_ERROR"); };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException ex) { swapFailedRolledBack = ex.Message.Contains("restaurado"); }
+                svc.SaveImportTestHook = null;
+                int tmpLeftAfterSwap = Directory.GetDirectories(tidRoot, ".saves_import_tmp_*").Length;
+                int bkpsAfterRollback = Directory.GetDirectories(tidRoot, "saves_backup_*").Length;
+                check("Saves.SwapFailureRollsBackOriginal",
+                    swapFailedRolledBack && tmpLeftAfterSwap == 0 && bkpsAfterRollback == 0 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "OLD_SAVE_DATA",
+                    "rolledBack=" + swapFailedRolledBack + " tmpLeft=" + tmpLeftAfterSwap + " bkps=" + bkpsAfterRollback);
+
+                // 7d. Simulated swap + rollback double failure preserves backup and reports its path
+                string preservedBackupMsg = "";
+                svc.SaveImportTestHook = stage =>
+                {
+                    if (stage == "swap") throw new IOException("SIMULATED_SWAP_FAIL");
+                    if (stage == "rollback") throw new IOException("SIMULATED_ROLLBACK_FAIL");
+                };
+                try { svc.ImportSaveFromDirectory(extSaveDir, "7952987A"); } catch (IOException ex) { preservedBackupMsg = ex.Message; }
+                svc.SaveImportTestHook = null;
+                string[] preservedBkps = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool doubleFailPreserved = preservedBkps.Length == 1 &&
+                    preservedBackupMsg.Contains(preservedBkps[0]) &&
+                    File.ReadAllText(Path.Combine(preservedBkps[0], "slot0.sav")) == "OLD_SAVE_DATA";
+                check("Saves.DoubleFailurePreservesBackupAndShowsPath", doubleFailPreserved, "bkps=" + preservedBkps.Length + " msg=" + preservedBackupMsg);
+                // Restore active save from preserved backup to continue valid import tests
+                if (preservedBkps.Length == 1 && !Directory.Exists(activeSaveDir))
+                    Directory.Move(preservedBkps[0], activeSaveDir);
+
+                // 7e. Valid direct import (ignores .log, backs up active) + nested parent import
+                svc.ImportSaveFromDirectory(extSaveDir, "7952987A");
+                string[] backups = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool directOk = backups.Length == 1 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NEW_SAVE_DATA" &&
+                    !File.Exists(Path.Combine(activeSaveDir, "ignored.log")) &&
+                    File.ReadAllText(Path.Combine(backups[0], "slot0.sav")) == "OLD_SAVE_DATA";
+                svc.ImportSaveFromDirectory(nestedValidParent, null);
+                string[] backupsAfterNested = Directory.GetDirectories(tidRoot, "saves_backup_*");
+                bool nestedOk = backupsAfterNested.Length == 2 &&
+                    File.ReadAllText(Path.Combine(activeSaveDir, "slot0.sav")) == "NESTED_SAVE_DATA" &&
+                    !File.Exists(Path.Combine(activeSaveDir, "larp.exe")) &&
+                    !File.Exists(Path.Combine(activeSaveDir, "run.log"));
+                check("Saves.PreBackupBeforeOverwriteAndNestedImport",
+                    directOk && nestedOk,
+                    "directOk=" + directOk + " nestedOk=" + nestedOk + " backups=" + backupsAfterNested.Length);
+
+                // 8. Selective cache clear (per-emulator isolated caches) + data/ protection + unauthorized target block
+                string c1 = Path.Combine(tempRoot, "cache");
+                string c2 = Path.Combine(tempRoot, "cache_vodka");
+                string c3 = Path.Combine(tempRoot, "cache_larp_amd");
+                string c4 = Path.Combine(tempRoot, "cache_nextena");
+                string c5 = Path.Combine(tempRoot, "cache_darner");
+                string c6 = Path.Combine(tempRoot, "cache_bogdy");
+                string c7 = Path.Combine(tempRoot, "cache_kelvaroq");
+                string c8 = Path.Combine(tempRoot, "cache_lmb");
+                string c9 = Path.Combine(tempRoot, "cache_clancy");
+                Directory.CreateDirectory(c1);
+                Directory.CreateDirectory(c2);
+                Directory.CreateDirectory(c3);
+                Directory.CreateDirectory(c4);
+                Directory.CreateDirectory(c5);
+                Directory.CreateDirectory(c6);
+                Directory.CreateDirectory(c7);
+                Directory.CreateDirectory(c8);
+                Directory.CreateDirectory(c9);
+                File.WriteAllText(Path.Combine(c1, "pso.bin"), "123");
+                File.WriteAllText(Path.Combine(c2, "vodka.bin"), "456");
+                File.WriteAllText(Path.Combine(c3, "larpamd.bin"), "789");
+                File.WriteAllText(Path.Combine(c4, "nextena.bin"), "abc");
+                File.WriteAllText(Path.Combine(c5, "darner.bin"), "def");
+                File.WriteAllText(Path.Combine(c6, "bogdy.bin"), "ghi");
+                File.WriteAllText(Path.Combine(c7, "kelvaroq.bin"), "jkl");
+                File.WriteAllText(Path.Combine(c8, "lmb.bin"), "mno");
+                File.WriteAllText(Path.Combine(c9, "clancy.bin"), "pqr");
+                bool mapOk =
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Larp\bin\larp.exe") == "cache" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-amd-fix-4.7.3\bin\larp.exe") == "cache_larp_amd" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\larp-amd\larp.exe") == "cache_larp_amd" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\nextena_victory.exe") == "cache_nextena" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\darner.exe") == "cache_darner" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Vodka-RDNA-1.5.0-pre.2\extracted\vodka.exe") == "cache_vodka" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\VIctory-Bogdy-2.6.0\extracted\victory-amd.exe") == "cache_bogdy" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Kelvaroq-0.3.1-test.46\Kelvaroq\native\kelvaroq-engine.exe") == "cache_kelvaroq" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\larp-more-better-0.8.1\LarpMoreBetter-0.8.1\bin\larp.exe") == "cache_lmb" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\lmb\larp.exe") == "cache_lmb" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Downloads\Clancy-2.0.1\bin\clancy.exe") == "cache_clancy" &&
+                    LauncherService.ResolveRuntimeCacheFolderName(@"C:\Launcher\bin\runtimes\clancy\bin\clancy.exe") == "cache_clancy";
+                string r8a = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8a\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"../data\"}}");
+                string r8b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8b\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
+                string r8c = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8c\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_larp_amd\"}}");
+                string r8d = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8d\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_bogdy\"}}");
+                string r8e = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8e\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_kelvaroq\"}}");
+                string r8f = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8f\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_lmb\"}}");
+                string r8g = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"8g\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_clancy\"}}");
+                check("Cache.BlockTraversalAndPerEmulatorIsolation",
+                    mapOk &&
+                    r8a.Contains("\"UNAUTHORIZED\"") && r8b.Contains("\"ok\":true") && r8c.Contains("\"ok\":true") &&
+                    r8d.Contains("\"ok\":true") && r8e.Contains("\"ok\":true") && r8f.Contains("\"ok\":true") && r8g.Contains("\"ok\":true") &&
+                    Directory.Exists(c1) && !Directory.Exists(c2) && !Directory.Exists(c3) &&
+                    !Directory.Exists(c6) && !Directory.Exists(c7) && !Directory.Exists(c8) && !Directory.Exists(c9) &&
+                    Directory.Exists(c4) && Directory.Exists(c5) && Directory.Exists(activeSaveDir),
+                    "mapOk=" + mapOk + " | " + r8a + " | " + r8b + " | " + r8c + " | " + r8d + " | " + r8e + " | " + r8f + " | " + r8g);
+
+                // 9. Junction / ReparsePoint guard on cache folder
+                string victimDir = Path.Combine(tempRoot, "protected_victim");
+                Directory.CreateDirectory(victimDir);
+                File.WriteAllText(Path.Combine(victimDir, "precious.txt"), "DO_NOT_DELETE");
+                string juncCache = Path.Combine(tempRoot, "cache_vodka");
+                var mk = Process.Start(new ProcessStartInfo("cmd.exe", "/c mklink /J \"" + juncCache + "\" \"" + victimDir + "\"") { CreateNoWindow = true, UseShellExecute = false });
+                if (mk != null) mk.WaitForExit();
+                string r9 = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"9\",\"type\":\"cache.clear\",\"payload\":{\"target\":\"cache_vodka\"}}");
+                check("Cache.BlockJunctionDeletion",
+                    r9.Contains("\"UNAUTHORIZED\"") && File.Exists(Path.Combine(victimDir, "precious.txt")),
+                    r9);
+
+                // 10. Config schema=2 backward compatibility
+                svc.SaveLauncherIni();
+                string iniOut = File.ReadAllText(Path.Combine(tempRoot, "launcher.ini"), Encoding.UTF8);
+                check("Config.LauncherIniSchema2", iniOut.Contains("schema=2") && iniOut.Contains("mod_menu="), iniOut);
+
+                // 11. StreamMods Football Jersey Studio + VFS toggle + traversal guard + safe delete
+                string r11a = router.HandleSyncForTest(trusted,
+                    "{\"v\":1,\"id\":\"11a\",\"type\":\"stream.createJersey\",\"payload\":{\"clubId\":\"gremio-tricolor\",\"clubName\":\"Gremio Tricolor\",\"pattern\":\"stripes_v\",\"colorPrimary\":\"#0D80BF\",\"colorSecondary\":\"#10141A\",\"colorTrim\":\"#F5F7FA\",\"playerName\":\"JASON\",\"playerNumber\":\"10\",\"badgeText\":\"GFPA\",\"sponsorText\":\"IMORTAL\",\"character\":\"Jason\",\"resolution\":1024}}");
+                string jDir = Path.Combine(tempRoot, "mods", "stream", "gremio-tricolor_jason_10");
+                string jPng = Path.Combine(jDir, "jersey_1024.png");
+                string jDds = Path.Combine(jDir, "jersey_1024.dds");
+                bool pngOk = File.Exists(jPng) && File.ReadAllBytes(jPng).Length > 1024 && File.ReadAllBytes(jPng)[0] == 0x89 && File.ReadAllBytes(jPng)[1] == 0x50;
+                bool ddsOk = File.Exists(jDds) && File.ReadAllBytes(jDds).Length == 128 + 1024 * 1024 * 4 && File.ReadAllBytes(jDds)[0] == 'D' && File.ReadAllBytes(jDds)[1] == 'D' && File.ReadAllBytes(jDds)[2] == 'S';
+                string r11b = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11b\",\"type\":\"stream.toggle\",\"payload\":{\"slug\":\"gremio-tricolor_jason_10\",\"enable\":false}}");
+                bool movedDisabled = !Directory.Exists(jDir) && Directory.Exists(Path.Combine(tempRoot, "mods", "stream_disabled", "gremio-tricolor_jason_10"));
+                string r11c = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11c\",\"type\":\"stream.delete\",\"payload\":{\"slug\":\"../data\",\"enabled\":true}}");
+                string r11d = router.HandleSyncForTest(trusted, "{\"v\":1,\"id\":\"11d\",\"type\":\"stream.delete\",\"payload\":{\"slug\":\"gremio-tricolor_jason_10\",\"enabled\":false}}");
+                bool deletedOk = !Directory.Exists(Path.Combine(tempRoot, "mods", "stream_disabled", "gremio-tricolor_jason_10"));
+                check("StreamMods.CreateJerseyToggleAndGuard",
+                    r11a.Contains("\"ok\":true") && pngOk && ddsOk && r11b.Contains("\"ok\":true") && movedDisabled &&
+                    r11c.Contains("\"UNAUTHORIZED\"") && r11d.Contains("\"ok\":true") && deletedOk,
+                    "png=" + pngOk + " dds=" + ddsOk + " moved=" + movedDisabled + " r11c=" + r11c + " del=" + deletedOk);
+
+                // 12. PandaMart v6.5 sync: automatic save backup + standalone ViceHook.dll conflict guard in /mods + clean rollback
+                string pmSrc = Path.Combine(tempRoot, "pm_src");
+                Directory.CreateDirectory(Path.Combine(pmSrc, "catalog", "buildings"));
+                File.WriteAllText(Path.Combine(pmSrc, "phonemod-v6.5.dll"), "MZ_FAKE_PM65");
+                File.WriteAllText(Path.Combine(pmSrc, "pandamart.ini"), "[general]\r\nversion=6.5\r\n");
+                File.WriteAllText(Path.Combine(pmSrc, "catalog", "buildings", "key.png"), "PNG");
+
+                string pmRtRoot = Path.Combine(tempRoot, "fake_larp");
+                string pmRtBin = Path.Combine(pmRtRoot, "bin");
+                string pmRtMods = Path.Combine(pmRtRoot, "mods");
+                Directory.CreateDirectory(pmRtBin);
+                Directory.CreateDirectory(pmRtMods);
+                File.WriteAllText(Path.Combine(pmRtMods, "ViceHook.dll"), "STANDALONE_VH");
+                File.WriteAllText(Path.Combine(pmRtMods, "phonemod-v6.dll"), "OLD_PM6");
+
+                svc.SyncPandaMartToRuntime(pmRtBin, true, true, pmSrc);
+                bool pmEnabledOk =
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.dll.disabled")) &&
+                    File.Exists(Path.Combine(pmRtMods, "pandamart.ini")) &&
+                    File.Exists(Path.Combine(pmRtMods, "catalog", "buildings", "key.png")) &&
+                    Directory.GetDirectories(Path.Combine(tempRoot, "data", "7952987A"), "saves_backup_pandamart_*").Length >= 1;
+
+                svc.SyncPandaMartToRuntime(pmRtBin, true, false, pmSrc);
+                bool pmDisabledOk =
+                    !File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll")) &&
+                    File.Exists(Path.Combine(pmRtMods, "phonemod-v6.5.dll.disabled")) &&
+                    File.Exists(Path.Combine(pmRtMods, "ViceHook.dll")) &&
+                    !File.Exists(Path.Combine(pmRtMods, "ViceHook.dll.pandamart_disabled"));
+
+                check("PandaMart.SyncWithoutViceHookConflictAndRollback",
+                    pmEnabledOk && pmDisabledOk,
+                    "enabledOk=" + pmEnabledOk + " disabledOk=" + pmDisabledOk);
+
+                // 13. VISE Phone App sync (enable_overlay = true + market_empire_phone.luau + icon PNG)
+                string vSrc = Path.Combine(tempRoot, "vise_src");
+                Directory.CreateDirectory(Path.Combine(vSrc, "scripts", "lib"));
+                Directory.CreateDirectory(Path.Combine(vSrc, "scripts", "assets"));
+                File.WriteAllText(Path.Combine(vSrc, "scripts", "lib", "phone_app.luau"), "-- lib");
+                File.WriteAllText(Path.Combine(vSrc, "scripts", "market_empire_phone.luau"), "-- app");
+                File.WriteAllBytes(Path.Combine(vSrc, "scripts", "assets", "market_empire_icon.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+                string vDst = Path.Combine(tempRoot, "vise_rt");
+                Directory.CreateDirectory(vDst);
+                string vIni = Path.Combine(vDst, "vise.ini");
+                File.WriteAllText(vIni, "[vise]\r\ntick_hz = 60\r\nenable_overlay = false\r\nenable_luau_watch = false\r\nframe_gen_compat = true\r\n");
+                LauncherService.EnsureViseOverlayEnabled(vIni);
+                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst, false);
+                string vIniAfter = File.ReadAllText(vIni);
+                bool visePhoneFallbackOk =
+                    vIniAfter.Contains("enable_overlay = true") &&
+                    vIniAfter.Contains("enable_luau_watch = true") &&
+                    vIniAfter.Contains("frame_gen_compat = auto") &&
+                    vIniAfter.Contains("max_source_bytes = 524288") &&
+                    File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "assets", "market_empire_icon.png")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "lib", "phone_app.luau"));
+                LauncherService.SyncVisePhoneAppScripts(vSrc, vDst, true);
+                bool visePhone3dHandoffOk =
+                    !File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau")) &&
+                    File.Exists(Path.Combine(vDst, "scripts", "market_empire_phone.luau.disabled"));
+                check("VISE.PhoneAppSyncAndOverlayEnabled", visePhoneFallbackOk && visePhone3dHandoffOk,
+                    "fallback=" + visePhoneFallbackOk + " handoff3d=" + visePhone3dHandoffOk);
+
+                // 14. CopyFileIfChanged skips redundant SSD writes when size + timestamp match
+                string cSrc = Path.Combine(tempRoot, "copy_src.bin");
+                string cDst = Path.Combine(tempRoot, "copy_dst.bin");
+                File.WriteAllText(cSrc, "PAYLOAD_V1");
+                bool copied1 = LauncherService.CopyFileIfChanged(cSrc, cDst);
+                bool skipped2 = !LauncherService.CopyFileIfChanged(cSrc, cDst);
+                File.WriteAllText(cSrc, "PAYLOAD_V2_LONGER");
+                bool copied3 = LauncherService.CopyFileIfChanged(cSrc, cDst) && File.ReadAllText(cDst) == "PAYLOAD_V2_LONGER";
+                check("Perf.CopyFileIfChangedSkipsUnchanged", copied1 && skipped2 && copied3,
+                    "copied1=" + copied1 + " skipped2=" + skipped2 + " copied3=" + copied3);
+
+                // 15. VI-Emotes v1.2.1 zip extraction + PE MZ validation + runtime detection
+                string emZip = Path.Combine(tempRoot, "vi_emotes_test.zip");
+                string emRt = Path.Combine(tempRoot, "vi_emotes_rt");
+                Directory.CreateDirectory(emRt);
+                using (var za = System.IO.Compression.ZipFile.Open(emZip, System.IO.Compression.ZipArchiveMode.Create))
+                {
+                    var e1 = za.CreateEntry("plugins/vi-emotes-pose.asi");
+                    using (var s1 = e1.Open()) { s1.Write(new byte[] { 0x4D, 0x5A, 0x90, 0x00 }, 0, 4); }
+                    var e2 = za.CreateEntry("plugins/vi-emotes-pose.ini");
+                    using (var sw = new StreamWriter(e2.Open())) { sw.Write("[arms]\r\nelbow_hinge=0\r\n"); }
+                    var e3 = za.CreateEntry("scripts/vi_emotes.luau");
+                    using (var sw = new StreamWriter(e3.Open())) { sw.Write("-- VI Emotes"); }
+                }
+                int emCount = LauncherService.ExtractViEmotesZipToRuntime(emZip, emRt);
+                bool emInstalled = emCount == 3 && LauncherService.IsViEmotesInstalledInDir(emRt);
+                check("VIEmotes.ExtractVerifyAndDetect", emInstalled, "count=" + emCount + " detected=" + LauncherService.IsViEmotesInstalledInDir(emRt));
+
+                // 16. Community Mods Pack v2.7.1 detection (12 mods across standard VISE plugins/scripts + Clancy mods\vise\ + native /mods)
+                string cmRtRoot = Path.Combine(tempRoot, "cm_larp");
+                string cmRtBin = Path.Combine(cmRtRoot, "bin");
+                string cmRtMods = Path.Combine(cmRtRoot, "mods");
+                Directory.CreateDirectory(Path.Combine(cmRtBin, "plugins"));
+                Directory.CreateDirectory(Path.Combine(cmRtBin, "scripts"));
+                Directory.CreateDirectory(cmRtMods);
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "FocusLoot.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "tracker_hack.luau"), "-- lb");
+                File.WriteAllText(Path.Combine(cmRtMods, "HomeSweetHome.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "fish-market.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "web_swing.luau"), "-- ws");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "helpme.luau"), "-- hm");
+                File.WriteAllText(Path.Combine(cmRtMods, "fight_club.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "leonida_native.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "leonida_patrol.luau"), "-- lp");
+                File.WriteAllText(Path.Combine(cmRtMods, "vi_radio.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "contractor.luau"), "-- tc");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "contractor-pay.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "enrage_vi.luau"), "-- ev");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "phone-kit.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmRtBin, "scripts", "vi_emotes.luau"), "-- ve");
+                File.WriteAllText(Path.Combine(cmRtBin, "plugins", "vi-emotes-pose.asi"), "MZ");
+
+                string cmClancyRoot = Path.Combine(tempRoot, "cm_clancy");
+                string cmClancyBin = Path.Combine(cmClancyRoot, "bin");
+                string cmClancyMods = Path.Combine(cmClancyRoot, "mods");
+                string cmClancyVise = Path.Combine(cmClancyMods, "vise");
+                Directory.CreateDirectory(cmClancyBin);
+                Directory.CreateDirectory(Path.Combine(cmClancyVise, "plugins"));
+                Directory.CreateDirectory(Path.Combine(cmClancyVise, "scripts"));
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "FocusLoot.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "tracker_hack.luau"), "-- lb");
+                File.WriteAllText(Path.Combine(cmClancyMods, "HomeSweetHome.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "fish-market.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "web_swing.luau"), "-- ws");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "helpme.luau"), "-- hm");
+                File.WriteAllText(Path.Combine(cmClancyMods, "fight_club.dll"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "leonida_native.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "leonida_patrol.luau"), "-- lp");
+                File.WriteAllText(Path.Combine(cmClancyMods, "vi_radio.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "contractor.luau"), "-- tc");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "contractor-pay.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "enrage_vi.luau"), "-- ev");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "phone-kit.asi"), "MZ");
+                File.WriteAllText(Path.Combine(cmClancyVise, "scripts", "vi_emotes.luau"), "-- ve");
+                File.WriteAllText(Path.Combine(cmClancyVise, "plugins", "vi-emotes-pose.asi"), "MZ");
+
+                var cmAll = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                var cmClancy = LauncherService.DetectCommunityMods(cmClancyBin, cmClancyMods);
+                var cmEmpty = LauncherService.DetectCommunityMods(Path.Combine(tempRoot, "missing_rt"), Path.Combine(tempRoot, "missing_mods"));
+                check("CommunityMods.DetectInstalledPack",
+                    Convert.ToInt32(cmAll["enabledCount"]) == 12 && Convert.ToInt32(cmAll["installedCount"]) == 12 && Convert.ToInt32(cmAll["totalCount"]) == 12 &&
+                    Convert.ToInt32(cmClancy["enabledCount"]) == 12 && Convert.ToInt32(cmClancy["installedCount"]) == 12 && Convert.ToInt32(cmClancy["totalCount"]) == 12 &&
+                    Convert.ToInt32(cmEmpty["installedCount"]) == 0,
+                    "all=" + cmAll["enabledCount"] + "/" + cmAll["totalCount"] + " clancy=" + cmClancy["enabledCount"] + "/" + cmClancy["totalCount"] + " empty=" + cmEmpty["installedCount"]);
+
+                // 16b. Community Mods per-mod toggle OFF -> .disabled -> ON round-trip + unknown ID rejection
+                bool offOk = LauncherService.ToggleCommunityModInDirs("enrageVi", false, cmRtBin, cmRtMods) &&
+                             LauncherService.ToggleCommunityModInDirs("leonidaPatrol", false, cmClancyBin, cmClancyMods);
+                var cmAfterOff = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                var cmClancyOff = LauncherService.DetectCommunityMods(cmClancyBin, cmClancyMods);
+                bool onOk = LauncherService.ToggleCommunityModInDirs("enrageVi", true, cmRtBin, cmRtMods) &&
+                            LauncherService.ToggleCommunityModInDirs("leonidaPatrol", true, cmClancyBin, cmClancyMods);
+                var cmAfterOn = LauncherService.DetectCommunityMods(cmRtBin, cmRtMods);
+                bool badIdRejected = false;
+                try { LauncherService.ToggleCommunityModInDirs("../evil", false, cmRtBin, cmRtMods); } catch (ArgumentException) { badIdRejected = true; }
+                check("CommunityMods.ToggleEnableDisableRoundTrip",
+                    offOk && onOk && badIdRejected &&
+                    Convert.ToInt32(cmAfterOff["enabledCount"]) == 11 && Convert.ToInt32(cmAfterOff["installedCount"]) == 12 &&
+                    Convert.ToInt32(cmClancyOff["enabledCount"]) == 11 && Convert.ToInt32(cmClancyOff["installedCount"]) == 12 &&
+                    Convert.ToInt32(cmAfterOn["enabledCount"]) == 12,
+                    "off=" + cmAfterOff["enabledCount"] + "/" + cmAfterOff["installedCount"] + " clancyOff=" + cmClancyOff["enabledCount"] + " on=" + cmAfterOn["enabledCount"] + " badId=" + badIdRejected);
+
+                // 17. GitHubUpdater No-API redirect + Atom parsers (immune to 60 req/h REST API 403 rate limit)
+                string parsed302 = GitHubUpdater.ExtractTagFromUrl("https://github.com/letilav0/VISE/releases/tag/v0.9.8");
+                string parsedAtom = GitHubUpdater.ExtractTagFromAtomXml("<feed><entry><link href=\"https://github.com/c4k3ss/GTA-VI-Spotify-Radio/releases/tag/v0.3.4-rc.2\"/></entry></feed>");
+                check("GitHubUpdater.NoApiTagParsers",
+                    parsed302 == "v0.9.8" && parsedAtom == "v0.3.4-rc.2",
+                    "302=" + parsed302 + " atom=" + parsedAtom);
+            }
+            catch (Exception ex)
+            {
+                failed++;
+                Console.WriteLine("[FAIL] UnhandledException :: " + ex.Message);
+            }
+
+            Console.WriteLine(string.Format("SUMMARY: Passed={0} Failed={1}", passed, failed));
+            return failed == 0 ? 0 : 1;
         }
     }
 
@@ -220,7 +745,9 @@ namespace MenyooInstantLauncher
                 File.Exists(Path.Combine(binDir, "darner.exe")) &&
                 File.Exists(Path.Combine(binDir, "nextena_victory.exe")) &&
                 File.Exists(Path.Combine(binDir, "runtimes", "larpcity", "larp.exe")) &&
-                File.Exists(Path.Combine(binDir, "runtimes", "vodka", "vodka.exe"));
+                File.Exists(Path.Combine(binDir, "runtimes", "vodka", "vodka.exe")) &&
+                File.Exists(Path.Combine(binDir, "ui", "index.html")) &&
+                File.Exists(Path.Combine(binDir, "webview2", "Microsoft.Web.WebView2.WinForms.dll"));
 
             if (corePresent && File.Exists(stampPath))
             {
@@ -297,6 +824,20 @@ namespace MenyooInstantLauncher
             Controls.Add(_lblTitle);
             Controls.Add(_bar);
             Controls.Add(_lblDetail);
+
+            try
+            {
+                float dpiScale = 1.0f;
+                using (var g = CreateGraphics())
+                {
+                    if (g.DpiX > 96f) dpiScale = Math.Min(2.5f, g.DpiX / 96f);
+                }
+                if (dpiScale > 1.05f)
+                {
+                    Scale(new SizeF(dpiScale, dpiScale));
+                }
+            }
+            catch { }
 
             Shown += (s, e) => ThreadPool.QueueUserWorkItem(_ => RunExtraction());
         }
@@ -411,6 +952,7 @@ namespace MenyooInstantLauncher
         public string PublishedAt = "";
         public string Body = "";
         public string ExeDownloadUrl = "";
+        public string Sha256SumsUrl = "";
         public string Error = "";
     }
 
@@ -428,6 +970,170 @@ namespace MenyooInstantLauncher
                       .Replace("\\/", "/");
         }
 
+        public static string ExtractTagFromUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return "";
+            var m = Regex.Match(url, "/releases/tag/([^/?#\"'<>\\s]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            try { return Uri.UnescapeDataString(m.Groups[1].Value); } catch { return m.Groups[1].Value; }
+        }
+
+        public static string ExtractTagFromAtomXml(string xml)
+        {
+            if (string.IsNullOrEmpty(xml)) return "";
+            var m = Regex.Match(xml, "/releases/tag/([^/?#\"'<>\\s]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) return "";
+            try { return Uri.UnescapeDataString(m.Groups[1].Value); } catch { return m.Groups[1].Value; }
+        }
+
+        public static GitHubReleaseInfo FetchLatestTagNoApi(string repo, bool preferPrerelease)
+        {
+            var res = new GitHubReleaseInfo();
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                if (ServicePointManager.DefaultConnectionLimit < 32)
+                    ServicePointManager.DefaultConnectionLimit = 32;
+
+                string tag = "";
+                int httpCode = 0;
+
+                // 1) Lightweight HEAD redirect on github.com/<repo>/releases/latest (0 API rate-limit cost)
+                if (!preferPrerelease)
+                {
+                    try
+                    {
+                        var req = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo + "/releases/latest");
+                        req.Method = "HEAD";
+                        req.AllowAutoRedirect = false;
+                        req.KeepAlive = false;
+                        req.Timeout = 8000;
+                        req.ReadWriteTimeout = 8000;
+                        req.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                        string loc = "";
+                        try
+                        {
+                            using (var resp = (HttpWebResponse)req.GetResponse())
+                            {
+                                httpCode = (int)resp.StatusCode;
+                                loc = resp.Headers["Location"] ?? "";
+                            }
+                        }
+                        catch (WebException wex)
+                        {
+                            var hr = wex.Response as HttpWebResponse;
+                            if (hr != null)
+                            {
+                                httpCode = (int)hr.StatusCode;
+                                loc = hr.Headers["Location"] ?? "";
+                                hr.Close();
+                            }
+                        }
+                        tag = ExtractTagFromUrl(loc);
+                    }
+                    catch { }
+                }
+
+                // Short-circuit known DMCA (451) or removed (404) repos cleanly
+                if (httpCode == 451)
+                {
+                    res.Success = false;
+                    res.Error = "DMCA/451 (cópia local preservada)";
+                    return res;
+                }
+                if (httpCode == 404)
+                {
+                    res.Success = false;
+                    res.Error = "Repo 404 (cópia local preservada)";
+                    return res;
+                }
+
+                // 2) Public Atom feed fallback (covers pre-releases & repos without "latest" tag, 0 API rate-limit cost)
+                if (string.IsNullOrEmpty(tag))
+                {
+                    try
+                    {
+                        var req2 = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo + "/releases.atom");
+                        req2.Method = "GET";
+                        req2.KeepAlive = false;
+                        req2.Timeout = 8000;
+                        req2.ReadWriteTimeout = 8000;
+                        req2.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                        using (var resp2 = (HttpWebResponse)req2.GetResponse())
+                        using (var sr = new StreamReader(resp2.GetResponseStream(), Encoding.UTF8))
+                        {
+                            string xml = sr.ReadToEnd();
+                            tag = ExtractTagFromAtomXml(xml);
+                        }
+                    }
+                    catch (WebException wex)
+                    {
+                        var hr = wex.Response as HttpWebResponse;
+                        if (hr != null)
+                        {
+                            int code = (int)hr.StatusCode;
+                            hr.Close();
+                            if (code == 451) { res.Success = false; res.Error = "DMCA/451 (cópia local preservada)"; return res; }
+                            if (code == 404) { res.Success = false; res.Error = "Repo 404 (cópia local preservada)"; return res; }
+                        }
+                        else if (wex.Status == WebExceptionStatus.ConnectionClosed ||
+                                 wex.Status == WebExceptionStatus.KeepAliveFailure ||
+                                 wex.Status == WebExceptionStatus.SecureChannelFailure)
+                        {
+                            // GitHub closes/resets TLS on some DMCA-blocked release endpoints; probe repo page HEAD
+                            try
+                            {
+                                var probe = (HttpWebRequest)WebRequest.Create("https://github.com/" + repo);
+                                probe.Method = "HEAD";
+                                probe.AllowAutoRedirect = false;
+                                probe.KeepAlive = false;
+                                probe.Timeout = 5000;
+                                probe.UserAgent = "MenyooInstantLauncher/" + Program.AppVersion;
+                                using (var pr = (HttpWebResponse)probe.GetResponse()) { }
+                            }
+                            catch (WebException pwex)
+                            {
+                                var phr = pwex.Response as HttpWebResponse;
+                                if (phr != null)
+                                {
+                                    int pcode = (int)phr.StatusCode;
+                                    phr.Close();
+                                    if (pcode == 451) { res.Success = false; res.Error = "DMCA/451 (cópia local preservada)"; return res; }
+                                    if (pcode == 404) { res.Success = false; res.Error = "Repo 404 (cópia local preservada)"; return res; }
+                                }
+                            }
+                            res.Success = false;
+                            res.Error = "DMCA/Indisponível (cópia local preservada)";
+                            return res;
+                        }
+                        res.Success = false;
+                        res.Error = wex.Message;
+                        return res;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    res.TagName = tag;
+                    res.Title = tag;
+                    res.HtmlUrl = "https://github.com/" + repo + "/releases/tag/" + Uri.EscapeDataString(tag);
+                    res.ExeDownloadUrl = "https://github.com/" + repo + "/releases/download/" + Uri.EscapeDataString(tag) + "/Menyoo_Instant_Launcher.exe";
+                    res.Sha256SumsUrl = "https://github.com/" + repo + "/releases/download/" + Uri.EscapeDataString(tag) + "/SHA256SUMS.txt";
+                    res.Success = true;
+                    return res;
+                }
+
+                res.Success = false;
+                res.Error = "Release vazia ou tag ausente.";
+            }
+            catch (Exception ex)
+            {
+                res.Success = false;
+                res.Error = ex.Message;
+            }
+            return res;
+        }
+
         public static GitHubReleaseInfo FetchLatestRelease(string repo)
         {
             var res = new GitHubReleaseInfo();
@@ -439,6 +1145,9 @@ namespace MenyooInstantLauncher
                     wc.Encoding = Encoding.UTF8;
                     wc.Headers.Add("User-Agent", "MenyooInstantLauncher/" + Program.AppVersion);
                     wc.Headers.Add("Accept", "application/vnd.github+json");
+                    string token = Environment.GetEnvironmentVariable("GITHUB_TOKEN") ?? Environment.GetEnvironmentVariable("GH_TOKEN");
+                    if (!string.IsNullOrWhiteSpace(token))
+                        wc.Headers.Add("Authorization", "Bearer " + token.Trim());
                     string url = "https://api.github.com/repos/" + repo + "/releases/latest";
                     string json = wc.DownloadString(url);
 
@@ -454,9 +1163,28 @@ namespace MenyooInstantLauncher
                     {
                         res.ExeDownloadUrl = am.Groups[1].Value.Replace("\\/", "/");
                     }
+                    var sm = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*SHA256SUMS[^\"]*\\.txt)\"", RegexOptions.IgnoreCase);
+                    if (sm.Success)
+                    {
+                        res.Sha256SumsUrl = sm.Groups[1].Value.Replace("\\/", "/");
+                    }
                     res.Success = !string.IsNullOrEmpty(res.TagName);
                     if (!res.Success) res.Error = "Release vazia ou tag ausente.";
                 }
+            }
+            catch (WebException wex)
+            {
+                int code = 0;
+                var hr = wex.Response as HttpWebResponse;
+                if (hr != null) { code = (int)hr.StatusCode; hr.Close(); }
+                // Automatic zero-rate-limit fallback when api.github.com returns 403/429
+                if (code == 403 || code == 429)
+                {
+                    var fb = FetchLatestTagNoApi(repo, false);
+                    if (fb.Success) return fb;
+                }
+                res.Success = false;
+                res.Error = wex.Message;
             }
             catch (Exception ex)
             {
@@ -825,11 +1553,11 @@ namespace MenyooInstantLauncher
         {
             string console = RecommendSeriesX() ? "Series X (4K)" : "Series S (1080p)";
             if (IsNvidia)
-                return string.Format("Darner v2026.12.12 / VODKA v0.7.0 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
+                return string.Format("Darner v2026.12.12 / VODKA v0.7.7 / Clancy v2.1.0 / LMB v0.8.1 (NVIDIA) | {0} | Heap {1} MB", console, RecommendNvidiaHeapMb());
             if (IsAmd && IsAmdRdna4)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 | {0} | FSR 4", console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.1.0 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 | {0} | FSR 4", console);
             if (IsAmd)
-                return string.Format("LarpCity v1.3.1 / larp-amd 4.7.2 / VODKA v0.7.0 ({0}) | {1} | FSR 3", GpuArch, console);
+                return string.Format("VODKA-RDNA v1.5.0-pre.2 / Clancy v2.1.0 / LMB v0.8.1 / LarpCity v1.3.1 / VIctory-Bogdy v2.6.0 ({0}) | {1} | FSR 3.1/XeSS", GpuArch, console);
             return string.Format("Nextena v1.2.0 (Zero Preload) | {0} | 8ms PSO", console);
         }
     }
@@ -844,6 +1572,10 @@ namespace MenyooInstantLauncher
         private const int RT_LARP_AMD = 4;
         private const int RT_VODKA = 5;
         private const int RT_CUSTOM = 6;
+        private const int RT_VICTORY_BOGDY = 7;
+        private const int RT_KELVAROQ = 8;
+        private const int RT_LMB = 9;
+        private const int RT_CLANCY = 10;
 
         // Unified Mod Menu selector indices (zero overlay overlap by design)
         private const int MOD_MENYOO_ONLY = 0;
@@ -859,6 +1591,10 @@ namespace MenyooInstantLauncher
         private readonly string _larpCityExe;
         private readonly string _larpAmdExe;
         private readonly string _vodkaExe;
+        private readonly string _bogdyExe;
+        private readonly string _kelvaroqExe;
+        private readonly string _lmbExe;
+        private readonly string _clancyExe;
         private readonly string _menyooConfigPath;
         private readonly string _gameDirFile;
         private readonly string _launcherIniPath;
@@ -973,9 +1709,46 @@ namespace MenyooInstantLauncher
             string downloads = Path.Combine(userProfile, "Downloads");
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
 
+            _hw = HardwareInfo.Detect();
+
             _larpCityExe = DetectLarpExe(downloads, new[] { "Larp", "larp-v1.3.1-amd-windows-amd-FULL", "larp-v1.3.0-amd-windows-amd-FULL" }, Path.Combine(_binDir, "runtimes", "larpcity", "larp.exe"));
-            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
-            _vodkaExe = DetectVodkaExe(downloads, desktop, Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"));
+            _larpAmdExe = DetectLarpExe(downloads, new[] { "larp-amd-fix-4.7.3", "larp-amd-4.7.3", "larp-amd-fix-4.7.2", "larp-amd-4.7.2", "larp-amd-fix-4.6.1", "larp-amd-fix-4.5.1" }, Path.Combine(_binDir, "runtimes", "larp-amd", "larp.exe"));
+            _vodkaExe = DetectVodkaExe(
+                downloads,
+                desktop,
+                Path.Combine(_binDir, "runtimes", "vodka-rdna", "vodka.exe"),
+                Path.Combine(_binDir, "runtimes", "vodka", "vodka.exe"),
+                _hw.IsAmd);
+            _bogdyExe = DetectFirstExistingExe(new[]
+            {
+                Path.Combine(downloads, "VIctory-Bogdy-2.5.0", "victory-amd.exe"),
+                Path.Combine(downloads, "VIctory-Bogdy", "victory-amd.exe"),
+                Path.Combine(desktop, "VIctory-Bogdy-2.5.0", "victory-amd.exe"),
+                Path.Combine(_binDir, "runtimes", "victory-bogdy", "victory-amd.exe")
+            });
+            _kelvaroqExe = DetectFirstExistingExe(new[]
+            {
+                Path.Combine(downloads, "Kelvaroq-0.3.1-test.46", "Kelvaroq", "native", "kelvaroq-engine.exe"),
+                Path.Combine(downloads, "Kelvaroq-0.3.1-test.46", "native", "kelvaroq-engine.exe"),
+                Path.Combine(downloads, "Kelvaroq", "native", "kelvaroq-engine.exe"),
+                Path.Combine(_binDir, "runtimes", "kelvaroq", "kelvaroq-engine.exe")
+            });
+            _lmbExe = DetectFirstExistingExe(new[]
+            {
+                Path.Combine(downloads, "larp-more-better-0.8.1", "LarpMoreBetter-0.8.1", "bin", "larp.exe"),
+                Path.Combine(downloads, "larp-more-better-0.8.1", "bin", "larp.exe"),
+                Path.Combine(downloads, "larp-more-better", "bin", "larp.exe"),
+                Path.Combine(_binDir, "runtimes", "lmb", "larp.exe")
+            });
+            _clancyExe = DetectFirstExistingExe(new[]
+            {
+                Path.Combine(downloads, "Clancy-2.1.0", "bin", "clancy.exe"),
+                Path.Combine(downloads, "Clancy-2.0.1", "bin", "clancy.exe"),
+                Path.Combine(downloads, "Clancy", "bin", "clancy.exe"),
+                Path.Combine(desktop, "Clancy-2.1.0", "bin", "clancy.exe"),
+                Path.Combine(desktop, "Clancy-2.0.1", "bin", "clancy.exe"),
+                Path.Combine(_binDir, "runtimes", "clancy", "bin", "clancy.exe")
+            });
 
             _menyooConfigPath = Path.Combine(_binDir, "menyooStuff", "menyooConfig.ini");
             _gameDirFile = Path.Combine(_rootDir, "game-dir.txt");
@@ -986,7 +1759,6 @@ namespace MenyooInstantLauncher
             _mediaRadioExe = Path.Combine(_rootDir, "MediaRadio", "MediaRadio_Companion.exe");
             _iconsInstallerExe = Path.Combine(_rootDir, "tools", "GTA_VI_Button_Icons_Installer.exe");
 
-            _hw = HardwareInfo.Detect();
             InitializeUi();
             ApplyAutoConfig(false);
             LoadSettings();
@@ -1012,31 +1784,54 @@ namespace MenyooInstantLauncher
                 : Path.Combine(downloadsDir, folderCandidates[0], "bin", "larp.exe");
         }
 
-        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledFallback)
+        private static string DetectVodkaExe(string downloadsDir, string desktopDir, string bundledRdnaFallback, string bundledFallback, bool preferRdna)
         {
-            string[] candidates =
+            var candidates = new List<string>();
+            if (preferRdna)
             {
-                Path.Combine(downloadsDir, "Vodka", "vodka.exe"),
-                Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"),
-                Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"),
-                Path.Combine(desktopDir, "Vodka", "vodka.exe"),
-                bundledFallback
-            };
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.5.0-pre.2", "extracted", "vodka.exe"));
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.2", "extracted", "vodka.exe"));
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.1", "extracted", "vodka.exe"));
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA-1.4.0", "extracted", "vodka.exe"));
+                candidates.Add(Path.Combine(downloadsDir, "Vodka-RDNA", "vodka.exe"));
+                candidates.Add(Path.Combine(desktopDir, "Vodka-RDNA", "vodka.exe"));
+                candidates.Add(bundledRdnaFallback);
+            }
+            candidates.Add(Path.Combine(downloadsDir, "Vodka", "vodka.exe"));
+            candidates.Add(Path.Combine(downloadsDir, "Vodka", "bin", "vodka.exe"));
+            candidates.Add(Path.Combine(downloadsDir, "vodka-win64", "vodka.exe"));
+            candidates.Add(Path.Combine(desktopDir, "Vodka", "vodka.exe"));
+            candidates.Add(bundledFallback);
             foreach (string exe in candidates)
             {
                 if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
             }
-            return !string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0];
+            return preferRdna && !string.IsNullOrEmpty(bundledRdnaFallback)
+                ? bundledRdnaFallback
+                : (!string.IsNullOrEmpty(bundledFallback) ? bundledFallback : candidates[0]);
+        }
+
+        private static string DetectFirstExistingExe(string[] candidates)
+        {
+            if (candidates == null || candidates.Length == 0) return "";
+            foreach (string exe in candidates)
+            {
+                if (!string.IsNullOrEmpty(exe) && File.Exists(exe)) return exe;
+            }
+            return candidates[candidates.Length - 1];
         }
 
         private void InitializeUi()
         {
             Text = "Menyoo Instant Launcher v" + Program.AppVersion + " — Suite Leonida (Emuladores + Graficos F10 + Auto-Update)";
-            Size = new Size(904, 778);
-            MinimumSize = new Size(904, 778);
-            MaximumSize = new Size(904, 778);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            AutoScaleMode = AutoScaleMode.None;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            MinimizeBox = true;
+            MinimumSize = new Size(640, 480);
+            MaximumSize = Size.Empty;
+            AutoScroll = true;
+            Size = new Size(920, 790);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = BgMain;
             ForeColor = TextPrimary;
@@ -1074,7 +1869,7 @@ namespace MenyooInstantLauncher
             });
             header.Controls.Add(new Label
             {
-                Text = "LarpCity v1.3.1 • larp-amd 4.7.2 • VODKA v0.7.0 • Darner 12.12 • Nextena 1.2  |  Menyoo v4.1.2 + VISE v0.5.0",
+                Text = "LarpCity v1.3.1 • larp-more-better v0.6.3 • VIctory-Bogdy v2.6.0 • VODKA v0.7.7  |  Menyoo v4.1.2 + VISE v0.8.0",
                 Font = new Font("Segoe UI", 8.1f),
                 ForeColor = Color.FromArgb(182, 224, 234),
                 BackColor = Color.Transparent,
@@ -1256,9 +2051,13 @@ namespace MenyooInstantLauncher
                 "Nextena v1.2.0 (AMD/NV — Zero Preload + Fast Tex Stream)",
                 "Darner v2026.12.12.03 (NVIDIA/AMD — Zero Preload + DLSS/FSR)",
                 "LarpCity v1.3.1-amd (Estavel AMD/NV + F10 PT-BR + Mods)",
-                "larp-amd v4.7.2 (AMD Radeon Dedicado + HDR10)",
-                "VODKA v0.7.0 (NVIDIA DLSS/FG + Radeon Exp. + F9/F10 + FOV)",
-                "Outro Emulador (Personalizado)..."
+                "larp-amd v4.7.3 (AMD Radeon Dedicado + HDR10)",
+                "VODKA v0.7.7 / VODKA-RDNA v1.5.0-pre.2 (NVIDIA DLSS/FG + AMD RDNA +33% FPS + XeSS 6x + F9/F10)",
+                "Outro Emulador (Personalizado)...",
+                "VIctory-Bogdy v2.6.0 (AMD Night Barrier + BOGDY_* + cache_bogdy)",
+                "Kelvaroq v0.3.1-test.46 (Rust GPL-3.0 + AMD FPS Fix + cache_kelvaroq)",
+                "larp-more-better v0.8.1 (LMB + Fix Texturas/Reflexos + cache_lmb)",
+                "Clancy v2.1.0 (FSR 4 Lite/INT8 + XeSS FG + VISE Nativo + cache_clancy)"
             });
             _cmbRuntime.SelectedIndexChanged += (s, e) => UpdateRuntimeUi();
 
@@ -1346,7 +2145,7 @@ namespace MenyooInstantLauncher
             };
             _chkAmdWave32 = new CheckBox
             {
-                Text = "AMD Wave32 + FSR 3.1 (RDNA 2/3)",
+                Text = "AMD Wave32 (RDNA 2/3 — FSR 4/3.1 Auto)",
                 Location = new Point(222, 90),
                 Size = new Size(268, 22),
                 ForeColor = TextPrimary,
@@ -1550,8 +2349,8 @@ namespace MenyooInstantLauncher
             {
                 "Apenas Menyoo DX12 v4.1.2 (SDK v5 c/ MarketEmpire v3.1)",
                 "Apenas Kerosene v0.10.1-alpha (via ViceHook 0.3.2)",
-                "Apenas VISE v0.5.0 Menu (Natives + Luau + VFS + Compat)",
-                "Menyoo v4.1.2 + VISE v0.5.0 Scripts/VFS (Sem Menu VISE)",
+                "Apenas VISE v0.8.0 Menu (Natives + Luau + VFS + Compat)",
+                "Menyoo v4.1.2 + VISE v0.8.0 Scripts/VFS (Sem Menu VISE)",
                 "Nenhum Mod Menu (Jogo Limpo / So MediaRadio)"
             });
             _cmbModMenu.SelectedIndexChanged += (s, e) => UpdateModMenuUi();
@@ -1830,6 +2629,29 @@ namespace MenyooInstantLauncher
             footer.Controls.Add(_btnClearCache);
             footer.Controls.Add(_btnPlay);
             Controls.Add(footer);
+
+            // Scale controls proportionally to system DPI so 125%-200% Windows scaling never clips text/buttons
+            try
+            {
+                float dpiScale = 1.0f;
+                using (var g = CreateGraphics())
+                {
+                    if (g.DpiX > 96f) dpiScale = Math.Min(2.5f, g.DpiX / 96f);
+                }
+                if (dpiScale > 1.05f)
+                {
+                    Scale(new SizeF(dpiScale, dpiScale));
+                }
+                Rectangle wa = Screen.PrimaryScreen != null ? Screen.PrimaryScreen.WorkingArea : new Rectangle(0, 0, 1280, 720);
+                int targetW = Math.Min(Math.Max(Width, (int)(920 * dpiScale)), Math.Max(640, wa.Width - 24));
+                int targetH = Math.Min(Math.Max(Height, (int)(790 * dpiScale)), Math.Max(480, wa.Height - 24));
+                Size = new Size(targetW, targetH);
+                if (targetW >= wa.Width - 40 || targetH >= wa.Height - 40)
+                {
+                    WindowState = FormWindowState.Maximized;
+                }
+            }
+            catch { }
 
             SwitchTab(0);
 
@@ -2305,7 +3127,7 @@ namespace MenyooInstantLauncher
                     sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", t.Item1, t.Item3, remote));
                 }
 
-                string vodkaTag = GitHubUpdater.FetchGiteaLatestTag("https://git.vodka-emu.org/api/v1/repos/vodka/vodka/releases/latest");
+                string vodkaTag = GitHubUpdater.FetchGiteaLatestTag("https://git.gtahub.st/api/v1/repos/skuza/vodka/releases/latest");
                 sb.AppendLine(string.Format("{0,-20} | Local: {1,-14} | Remoto: {2}", "VODKA Emulator", "v0.7.0", string.IsNullOrEmpty(vodkaTag) ? "indisponivel" : vodkaTag));
                 sb.AppendLine("");
                 sb.AppendLine("Dica: Versoes upstream novas podem ser integradas atualizando as pastas em Downloads\\Larp, Downloads\\Vodka ou bin\\.");
@@ -2415,6 +3237,34 @@ namespace MenyooInstantLauncher
                 else
                     _lblRtHint.Text = "VODKA v0.7.0 pronto (F10 Menu, F9 HUD, FOV 1a pessoa, saves em 2o plano + Menyoo v4.1.2).";
             }
+            else if (idx == RT_VICTORY_BOGDY)
+            {
+                _txtCustomRuntime.Text = _bogdyExe;
+                _lblRtHint.Text = File.Exists(_bogdyExe)
+                    ? "VIctory-Bogdy v2.6.0 pronto (AMD Night Barrier + cache_bogdy isolado + perfil AMD/NV BOGDY_*)."
+                    : "VIctory-Bogdy nao encontrado em bin\\runtimes\\victory-bogdy\\victory-amd.exe.";
+            }
+            else if (idx == RT_KELVAROQ)
+            {
+                _txtCustomRuntime.Text = _kelvaroqExe;
+                _lblRtHint.Text = File.Exists(_kelvaroqExe)
+                    ? "Kelvaroq v0.3.1-test.46 pronto (cache_kelvaroq isolado + AMD FPS Fix KELVAROQ_INDIRECT_GUARD=0)."
+                    : "Kelvaroq nao encontrado em Downloads\\Kelvaroq-0.3.1-test.46\\Kelvaroq\\native\\kelvaroq-engine.exe.";
+            }
+            else if (idx == RT_LMB)
+            {
+                _txtCustomRuntime.Text = _lmbExe;
+                _lblRtHint.Text = File.Exists(_lmbExe)
+                    ? "larp-more-better v0.8.1 pronto (fix texturas/reflexos + cache_lmb isolado)."
+                    : "larp-more-better nao encontrado em Downloads\\larp-more-better-0.8.1\\LarpMoreBetter-0.8.1\\bin\\larp.exe.";
+            }
+            else if (idx == RT_CLANCY)
+            {
+                _txtCustomRuntime.Text = _clancyExe;
+                _lblRtHint.Text = File.Exists(_clancyExe)
+                    ? "Clancy v2.1.0 pronto (fix freezes 2.0, FSR 4 Lite/INT8, XeSS FG 2x-4x, VISE nativo mods\\vise e cache_clancy isolado)."
+                    : "Clancy nao encontrado em Downloads\\Clancy-2.1.0\\bin\\clancy.exe.";
+            }
             else if (idx == RT_DARNER)
             {
                 _lblRtHint.Text = "Darner v2026.12.12.03 (Zero Preload portatil DARNER_HOME, DualSense, DLSS/FSR, menu F1).";
@@ -2451,7 +3301,7 @@ namespace MenyooInstantLauncher
 
             string meTag = hasMePlugin ? "MarketEmpire v3.1 ✔" : "MarketEmpire (off)";
             string radioTag = hasRadioDll ? "MediaRadio ✔" : "MediaRadio (off)";
-            string extraTag = (hasVise ? "VISE 0.5.0 ✔" : "VISE (off)") + (hasHdr ? " • hdr-larp 1.3.0" : "");
+            string extraTag = (hasVise ? "VISE 0.8.0 ✔" : "VISE (off)") + (hasHdr ? " • hdr-larp 1.4.0" : "");
             _lblLeonidaMods.Text = string.Format("Leonida: {0} • {1}\nExtras: {2}", meTag, radioTag, extraTag);
         }
 
@@ -2477,13 +3327,33 @@ namespace MenyooInstantLauncher
                 isLarp = true;
                 return _vodkaExe;
             }
+            if (idx == RT_VICTORY_BOGDY)
+            {
+                isLarp = true;
+                return _bogdyExe;
+            }
+            if (idx == RT_KELVAROQ)
+            {
+                isLarp = true;
+                return _kelvaroqExe;
+            }
+            if (idx == RT_LMB)
+            {
+                isLarp = true;
+                return _lmbExe;
+            }
+            if (idx == RT_CLANCY)
+            {
+                isLarp = true;
+                return _clancyExe;
+            }
             if (idx == RT_CUSTOM)
             {
                 string custom = (_txtCustomRuntime.Text ?? "").Trim().Trim('"');
                 string fn = Path.GetFileName(custom).ToLowerInvariant();
                 isDarner = fn.Contains("darner");
-                isNextena = fn.Contains("victory") || fn.Contains("nextena");
-                isLarp = fn.Contains("larp") || fn.Contains("vodka");
+                isNextena = (fn.Contains("victory") && !LauncherService.IsBogdyRuntimePath(custom)) || fn.Contains("nextena");
+                isLarp = fn.Contains("larp") || fn.Contains("vodka") || LauncherService.IsBogdyRuntimePath(custom) || LauncherService.IsKelvaroqRuntimePath(custom) || LauncherService.IsLmbRuntimePath(custom) || LauncherService.IsClancyRuntimePath(custom);
                 return custom;
             }
 
@@ -2696,7 +3566,7 @@ namespace MenyooInstantLauncher
             }
         }
 
-        private void SyncViceHookAndMods(string runtimeDir, bool isLarp)
+        private void SyncViceHookAndMods(string runtimeDir, bool isLarp, bool isClancy)
         {
             string leafDir = Path.GetFileName(runtimeDir.TrimEnd('\\')) ?? "";
             string runtimeParent = Directory.GetParent(runtimeDir) != null
@@ -2705,6 +3575,22 @@ namespace MenyooInstantLauncher
             string modsBase = leafDir.Equals("bin", StringComparison.OrdinalIgnoreCase) ? runtimeParent : runtimeDir;
             string targetModsDir = isLarp ? Path.Combine(modsBase, "mods") : Path.Combine(_rootDir, "mods");
             Directory.CreateDirectory(targetModsDir);
+
+            // Clancy loads VISE natively from <clancyRoot>\mods\vise\ and refuses VISE if xinput1_4.dll proxy is present
+            if (isClancy)
+            {
+                string clancyViseDir = Path.Combine(targetModsDir, "vise");
+                Directory.CreateDirectory(clancyViseDir);
+                foreach (string px in new[] { Path.Combine(runtimeDir, "xinput1_4.dll"), Path.Combine(clancyViseDir, "xinput1_4.dll") })
+                {
+                    if (File.Exists(px))
+                    {
+                        string dis = px + ".clancy_disabled";
+                        try { if (File.Exists(dis)) File.Delete(dis); File.Move(px, dis); } catch { }
+                    }
+                }
+                return;
+            }
 
             // Always sync MediaRadioSensor.dll to external Larp runtimes
             string srcRadio = Path.Combine(_rootDir, "mods", "MediaRadioSensor.dll");
@@ -2924,7 +3810,7 @@ namespace MenyooInstantLauncher
             string keyName = IsMenyooActive() && _cmbHotkey.SelectedIndex >= 0
                 ? HotkeyItems[_cmbHotkey.SelectedIndex].Item1.Split(' ')[0]
                 : "";
-            bool isLarp = _cmbRuntime.SelectedIndex == RT_LARPCITY || _cmbRuntime.SelectedIndex == RT_LARP_AMD || _cmbRuntime.SelectedIndex == RT_VODKA;
+            bool isLarp = _cmbRuntime.SelectedIndex == RT_LARPCITY || _cmbRuntime.SelectedIndex == RT_LARP_AMD || _cmbRuntime.SelectedIndex == RT_VODKA || _cmbRuntime.SelectedIndex == RT_VICTORY_BOGDY || _cmbRuntime.SelectedIndex == RT_KELVAROQ || _cmbRuntime.SelectedIndex == RT_LMB || _cmbRuntime.SelectedIndex == RT_CLANCY;
             string cfgKey = isLarp ? "F10 = Larp (PT-BR)" : "F1 = Config";
             string menuHint;
             switch (_cmbModMenu != null ? _cmbModMenu.SelectedIndex : MOD_MENYOO_ONLY)
@@ -3364,56 +4250,10 @@ namespace MenyooInstantLauncher
 
         private string ResolveSavesDir(string pickedPath, out string titleId)
         {
-            titleId = null;
-            if (string.IsNullOrWhiteSpace(pickedPath) || !Directory.Exists(pickedPath)) return null;
-            string p = pickedPath.Trim().Trim('"').TrimEnd('\\');
-
-            var candidates = new List<string>();
-            foreach (string subRootName in new[] { "data", "state" })
-            {
-                string subRoot = Path.Combine(p, subRootName);
-                if (Directory.Exists(subRoot))
-                {
-                    try
-                    {
-                        foreach (string tidDir in Directory.GetDirectories(subRoot))
-                        {
-                            if (IsHexTitleId(Path.GetFileName(tidDir)))
-                                candidates.Add(Path.Combine(tidDir, "saves"));
-                        }
-                    }
-                    catch { }
-                }
-            }
-            try
-            {
-                foreach (string tidDir in Directory.GetDirectories(p))
-                {
-                    if (IsHexTitleId(Path.GetFileName(tidDir)))
-                        candidates.Add(Path.Combine(tidDir, "saves"));
-                }
-            }
-            catch { }
-
-            candidates.Add(Path.Combine(p, "saves"));
-            candidates.Add(p);
-
-            foreach (string c in candidates)
-            {
-                if (Directory.Exists(c))
-                {
-                    try
-                    {
-                        if (Directory.GetFiles(c, "*", SearchOption.AllDirectories).Length > 0)
-                        {
-                            titleId = ExtractTitleIdFromPath(c) ?? DetectLocalTitleId();
-                            return c;
-                        }
-                    }
-                    catch { }
-                }
-            }
-            return null;
+            string resolved = LauncherService.ResolveSaveSourceDirectory(pickedPath, out titleId);
+            if (!string.IsNullOrEmpty(resolved) && string.IsNullOrEmpty(titleId))
+                titleId = DetectLocalTitleId();
+            return resolved;
         }
 
         private static DateTime GetNewestSaveFileTimeUtc(string dir)
@@ -3422,8 +4262,9 @@ namespace MenyooInstantLauncher
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return newest;
             try
             {
-                foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
+                foreach (string f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
                 {
+                    if (!LauncherService.IsCopyableSaveFile(f)) continue;
                     DateTime t = File.GetLastWriteTimeUtc(f);
                     if (t > newest) newest = t;
                 }
@@ -3451,7 +4292,7 @@ namespace MenyooInstantLauncher
                         string norm = Path.GetFullPath(savesPath).TrimEnd('\\');
                         if (norm.StartsWith(ownDataRoot + "\\", StringComparison.OrdinalIgnoreCase)) continue;
                         if (seen.Contains(norm)) continue;
-                        if (Directory.GetFiles(norm, "*", SearchOption.AllDirectories).Length > 0)
+                        if (LauncherService.HasCopyableSaveFiles(norm))
                         {
                             seen.Add(norm);
                             found.Add(norm);
@@ -3514,8 +4355,7 @@ namespace MenyooInstantLauncher
                 DateTime curNewestUtc = GetNewestSaveFileTimeUtc(previewDest);
                 bool hasCurrent = curNewestUtc > DateTime.MinValue;
 
-                int count = 0;
-                try { count = Directory.GetFiles(best, "*", SearchOption.AllDirectories).Length; } catch { }
+                int count = LauncherService.CountCopyableSaveFiles(best);
                 DateTime bestNewestUtc = GetNewestSaveFileTimeUtc(best);
                 string dateLine = bestNewestUtc > DateTime.MinValue
                     ? bestNewestUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")
@@ -3611,18 +4451,12 @@ namespace MenyooInstantLauncher
 
             try
             {
-                if (Directory.Exists(destSaves) && Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length > 0)
-                {
-                    string backupDir = Path.Combine(_rootDir, "data", titleId, string.Format("saves_backup_{0:yyyyMMdd-HHmmss}", DateTime.Now));
-                    Directory.Move(destSaves, backupDir);
-                    AppendLog("[Save] Backup do save atual salvo em: " + backupDir);
-                }
-
-                CopyDirectoryRecursive(sourceSaves, destSaves);
-                int copied = Directory.GetFiles(destSaves, "*", SearchOption.AllDirectories).Length;
-                AppendLog(string.Format("[Save] Importados {0} arquivo(s) de save com sucesso! ({1})", copied, sourceSaves));
+                var res = LauncherService.ImportSaveFromDirectoryCore(_rootDir, sourceSaves, titleId, true, AppendLog, null);
+                int copied = LauncherService.GetInt(res, "copiedFiles", 0);
+                string bkpName = LauncherService.GetStr(res, "backupName", "");
+                string bkpLine = string.IsNullOrEmpty(bkpName) ? "" : ("\nBackup do save anterior: " + bkpName);
                 MessageBox.Show(
-                    string.Format("Save importado com sucesso! ({0} arquivos)\n\nNa proxima vez que clicar em INICIAR, seu progresso sera carregado automaticamente.", copied),
+                    string.Format("Save importado com sucesso! ({0} arquivos){1}\n\nNa proxima vez que clicar em INICIAR, seu progresso sera carregado automaticamente.", copied, bkpLine),
                     "Save Importado",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
@@ -3679,6 +4513,7 @@ namespace MenyooInstantLauncher
             EnsureHighPerformanceGpuPreference(runtimeExe);
 
             string runtimeDir = Path.GetDirectoryName(runtimeExe) ?? _binDir;
+            bool isClancy = LauncherService.IsClancyRuntimePath(runtimeExe);
             bool isExternal = !string.Equals(runtimeDir.TrimEnd('\\'), _binDir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
             bool menyooOn = IsMenyooActive();
 
@@ -3694,7 +4529,7 @@ namespace MenyooInstantLauncher
 
             try
             {
-                SyncViceHookAndMods(runtimeDir, isLarp);
+                SyncViceHookAndMods(runtimeDir, isLarp, isClancy);
             }
             catch (Exception ex)
             {
@@ -3715,8 +4550,10 @@ namespace MenyooInstantLauncher
             {
                 _logWriter = new StreamWriter(_currentLogPath, false, Encoding.UTF8) { AutoFlush = true };
 
-                string cliArgs = string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
-                if (isLarp && _chkSkipIntro.Checked)
+                string cliArgs = isClancy
+                    ? string.Format("run \"{0}\" --execute --console {1}", gameExe, mode)
+                    : string.Format("run \"{0}\" --console {1} --execute", gameExe, mode);
+                if (!isClancy && isLarp && _chkSkipIntro.Checked)
                 {
                     cliArgs += " -- -skipToIIS";
                 }
@@ -3732,13 +4569,14 @@ namespace MenyooInstantLauncher
                     RedirectStandardError = true
                 };
 
-                string cacheDir = Path.Combine(_rootDir, "cache");
-                bool isVodka = Path.GetFileName(runtimeExe).ToLowerInvariant().Contains("vodka");
-                if (isVodka)
-                {
-                    cacheDir = Path.Combine(_rootDir, "cache_vodka");
-                    Directory.CreateDirectory(cacheDir);
-                }
+                string cacheFolderName = LauncherService.ResolveRuntimeCacheFolderName(runtimeExe);
+                string cacheDir = Path.Combine(_rootDir, cacheFolderName);
+                Directory.CreateDirectory(cacheDir);
+                bool isVodka = string.Equals(cacheFolderName, "cache_vodka", StringComparison.OrdinalIgnoreCase);
+                bool isLarpAmd = string.Equals(cacheFolderName, "cache_larp_amd", StringComparison.OrdinalIgnoreCase);
+                bool isBogdy = string.Equals(cacheFolderName, "cache_bogdy", StringComparison.OrdinalIgnoreCase);
+                bool isKelvaroq = string.Equals(cacheFolderName, "cache_kelvaroq", StringComparison.OrdinalIgnoreCase);
+                AppendLog(string.Format("[Cache] Diretório isolado ativo para {0}: {1}", Path.GetFileName(runtimeExe), cacheDir));
                 string dataDir = Path.Combine(_rootDir, "data");
                 string rtFsrDir = Path.Combine(runtimeDir, "fsr");
                 string rtDlssDir = Path.Combine(runtimeDir, "dlss");
@@ -3788,22 +4626,27 @@ namespace MenyooInstantLauncher
                     psi.EnvironmentVariables["VICTORY_FSR_VERSION"] = _hw.IsAmdRdna4 ? "4" : "3";
                 }
 
-                // 2) Darner v2026.12.08.01 portable + on-demand env vars
+                // 2) Darner portable + on-demand env vars (isolated cache_darner)
                 psi.EnvironmentVariables["DARNER_HOME"] = _rootDir;
                 psi.EnvironmentVariables["DARNER_GAME_DIR"] = gameDir;
                 psi.EnvironmentVariables["DARNER_CACHE_DIR"] = cacheDir;
+                psi.EnvironmentVariables["DARNER_PIPELINE_CACHE_DIR"] = Path.Combine(cacheDir, "pipelines");
                 psi.EnvironmentVariables["DARNER_DATA_DIR"] = dataDir;
+                if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["DARNER_FSR_PATH"] = fsrDir;
+                psi.EnvironmentVariables["DARNER_PIPELINE_WAIT_MS"] = psoBudget;
+                psi.EnvironmentVariables["DARNER_PIPELINE_WORKERS"] = workers;
 
-                // 3) LarpCity v1.3.0-amd & larp-amd v4.6.1 env vars
+                // 3) LarpCity / larp-amd / VODKA env vars (isolated cache per emulator)
                 psi.EnvironmentVariables["LARP_GAME_DIR"] = gameDir;
                 psi.EnvironmentVariables["LARP_CACHE_DIR"] = cacheDir;
+                psi.EnvironmentVariables["LARP_PIPELINE_CACHE_DIR"] = Path.Combine(cacheDir, "pipelines");
                 psi.EnvironmentVariables["LARP_DATA_DIR"] = dataDir;
                 if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["LARP_FSR_PATH"] = fsrDir;
                 if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["LARP_DLSS_PATH"] = dlssDir;
                 string rtShaderReplace = Path.Combine(runtimeDir, "shader-replace");
                 if (Directory.Exists(rtShaderReplace)) psi.EnvironmentVariables["LARP_SHADER_REPLACE"] = rtShaderReplace;
                 psi.EnvironmentVariables["LARP_PIPELINE_WAIT_MS"] = psoBudget;
-                psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
+                if (!isVodka) psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = workers;
                 psi.EnvironmentVariables["LARP_DSTORAGE_WORKERS"] = _hw.RecommendDStorageWorkers().ToString();
                 psi.EnvironmentVariables["LARP_DSTORAGE_STAGING_MB"] = "64";
                 psi.EnvironmentVariables["LARP_DISPLAY_MODE"] = winMode;
@@ -3819,17 +4662,99 @@ namespace MenyooInstantLauncher
                 }
                 if (_chkAmdWave32.Checked)
                 {
-                    psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
-                    psi.EnvironmentVariables["LARP_FSR_VERSION"] = "3";
+                    if (isLarpAmd && _hw.IsAmd && !_hw.IsAmdRdna4)
+                    {
+                        AppendLog("[larp-amd] Perfil RDNA 3 seguro: wave_lanes nativo mantido (Wave32 forçado desativado para evitar blocos pretos).");
+                    }
+                    else
+                    {
+                        psi.EnvironmentVariables["LARP_HOST_MAX_WAVE"] = "32";
+                    }
+                    // Deixar LARP_FSR_VERSION livre para LarpCity/VODKA escolher FSR 4.1.2 automaticamente (fallback FSR 3.1.6)
                 }
-                if (isVodka && _hw.IsAmd)
+                if (isVodka)
                 {
-                    // VODKA v0.7.0 Experimental Radeon RDNA 2/3 profile: isolated cache + lazy pipelines + safe concurrency
-                    psi.EnvironmentVariables["LARP_LAZY_PIPELINES"] = "1";
-                    psi.EnvironmentVariables["LARP_PRELOAD_THREADS"] = "2";
-                    psi.EnvironmentVariables["LARP_PIPELINE_WORKERS"] = "2";
-                    psi.EnvironmentVariables["LARP_IN_WORLD_PIPELINE_WORKERS"] = "1";
-                    AppendLog("[VODKA v0.7.0 / AMD Radeon] Perfil Radeon ativo: cache_vodka isolado + LARP_LAZY_PIPELINES=1 + salvaguarda de compilacao.");
+                    psi.EnvironmentVariables["LARP_EVEN_PACING"] = "1";
+                    psi.EnvironmentVariables["LARP_COPY_SLAB"] = "1";
+                    try
+                    {
+                        var gfxMap = SettingsIniStore.Load(Path.Combine(dataDir, "7952987A", "settings.ini"));
+                        string resIni;
+                        if (gfxMap.TryGetValue("resolution", out resIni) && !string.IsNullOrWhiteSpace(resIni) && !string.Equals(resIni, "default", StringComparison.OrdinalIgnoreCase))
+                            psi.EnvironmentVariables["LARP_RESOLUTION"] = resIni.Trim();
+                    }
+                    catch { }
+                    AppendLog("[VODKA] Perfil otimizado ativo: cache_vodka isolado + preload completo + LARP_EVEN_PACING=1 + LARP_COPY_SLAB=1.");
+                }
+                if (isBogdy)
+                {
+                    psi.EnvironmentVariables["BOGDY_GAME_DIR"] = gameDir;
+                    psi.EnvironmentVariables["BOGDY_CACHE_DIR"] = cacheDir;
+                    psi.EnvironmentVariables["BOGDY_DATA_DIR"] = dataDir;
+                    if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["BOGDY_FSR_PATH"] = fsrDir;
+                    if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["BOGDY_DLSS_PATH"] = dlssDir;
+                    psi.EnvironmentVariables["BOGDY_DISPLAY_MODE"] = winMode;
+                    psi.EnvironmentVariables["BOGDY_PROMPTS"] = "auto";
+                    psi.EnvironmentVariables["BOGDY_PRELOAD_THREADS"] = "max";
+                    psi.EnvironmentVariables["BOGDY_GAME_LANGUAGE"] = larpLang;
+                    if (_hw.IsAmd)
+                    {
+                        psi.EnvironmentVariables["BOGDY_GPU_VENDOR"] = "AMD";
+                        psi.EnvironmentVariables["BOGDY_HOST_MAX_WAVE"] = "32";
+                        psi.EnvironmentVariables["BOGDY_DSTORAGE_STAGING_MB"] = "256";
+                        psi.EnvironmentVariables["BOGDY_DSTORAGE_PRIORITY"] = "above";
+                        psi.EnvironmentVariables["BOGDY_THIN_BOOST"] = "highest";
+                        psi.EnvironmentVariables["BOGDY_THIN_REWRITE_BOOST"] = "1";
+                        psi.EnvironmentVariables["BOGDY_DSTORAGE_YIELD_MS"] = "4";
+                        psi.EnvironmentVariables["BOGDY_FSR_FG_PROXY"] = "0";
+                        psi.EnvironmentVariables["BOGDY_OPT_VIEW_MIRROR"] = "1";
+                        psi.EnvironmentVariables["BOGDY_OPT_RELEASE_HELD"] = "1";
+                        psi.EnvironmentVariables["BOGDY_FEED_QUEUES"] = "1";
+                        psi.EnvironmentVariables["BOGDY_CORE_THREADS"] = "main";
+                        psi.EnvironmentVariables["BOGDY_COLD_SKIP"] = "1";
+                        psi.EnvironmentVariables["BOGDY_FSR_FG_PACING_TUNING"] = "1";
+                        psi.EnvironmentVariables["BOGDY_VRAM_TARGET_PCT"] = "88";
+                        if (_hw.CpuThreads <= 12) psi.EnvironmentVariables["BOGDY_SUBRENDER_WORKERS"] = "6";
+                        if (_hw.VramGb >= 15.0) psi.EnvironmentVariables["BOGDY_KEPT_MIPS_MB"] = "2048";
+                        else if (_hw.VramGb > 8.5) psi.EnvironmentVariables["BOGDY_KEPT_MIPS_MB"] = "1024";
+                        if (_hw.VramGb > 8.5 && _hw.RamGb >= 15.5)
+                        {
+                            psi.EnvironmentVariables["BOGDY_KEEP_DRAWN_PIPELINES"] = "1";
+                            psi.EnvironmentVariables["BOGDY_PRELOAD_NO_DEPTH"] = "all";
+                        }
+                    }
+                    else if (_hw.IsNvidia)
+                    {
+                        psi.EnvironmentVariables["BOGDY_GPU_VENDOR"] = "NVIDIA";
+                        psi.EnvironmentVariables["BOGDY_DLSS_PRESET"] = "K";
+                    }
+                    AppendLog("[VIctory-Bogdy] Perfil v2.5.0 aplicado (cache_bogdy isolado + BOGDY_*).");
+                }
+                if (isKelvaroq)
+                {
+                    psi.EnvironmentVariables["KELVAROQ_GAME_DIR"] = gameDir;
+                    psi.EnvironmentVariables["KELVAROQ_CACHE_DIR"] = cacheDir;
+                    psi.EnvironmentVariables["KELVAROQ_DATA_DIR"] = dataDir;
+                    if (Directory.Exists(fsrDir)) psi.EnvironmentVariables["KELVAROQ_FSR_PATH"] = fsrDir;
+                    if (Directory.Exists(dlssDir)) psi.EnvironmentVariables["KELVAROQ_DLSS_PATH"] = dlssDir;
+                    string rtXessDir = Path.Combine(runtimeDir, "xess");
+                    if (Directory.Exists(rtXessDir)) psi.EnvironmentVariables["KELVAROQ_XESS_PATH"] = rtXessDir;
+                    psi.EnvironmentVariables["KELVAROQ_VRAM_SPILL"] = "0";
+                    psi.EnvironmentVariables["KELVAROQ_LANGUAGE"] = larpLang;
+                    psi.EnvironmentVariables["KELVAROQ_PIPELINE_WORKERS"] = workers;
+                    if (_hw.IsAmd) psi.EnvironmentVariables["KELVAROQ_INDIRECT_GUARD"] = "0";
+                    else if (_hw.IsNvidia) psi.EnvironmentVariables["KELVAROQ_DLSS_PRESET"] = "K";
+                    AppendLog("[Kelvaroq] Perfil v0.3.1-test.46 aplicado (cache_kelvaroq isolado + KELVAROQ_INDIRECT_GUARD=0 em AMD).");
+                }
+                if (isClancy)
+                {
+                    int modIdx = _cmbModMenu != null ? _cmbModMenu.SelectedIndex : MOD_MENYOO_ONLY;
+                    bool clancyViseOn = modIdx == MOD_VISE_ONLY || modIdx == MOD_MENYOO_PLUS_VISE_SCRIPTS;
+                    psi.EnvironmentVariables["CLANCY_DATA_DIR"] = dataDir;
+                    psi.EnvironmentVariables["CLANCY_CACHE_DIR"] = cacheDir;
+                    psi.EnvironmentVariables["CLANCY_VISE"] = clancyViseOn ? "1" : "0";
+                    if (modIdx == MOD_NONE) psi.EnvironmentVariables["CLANCY_NO_MODS"] = "1";
+                    AppendLog("[Clancy v2.0.1] Perfil ativo (CLANCY_DATA_DIR compartilhado + cache_clancy isolado + CLANCY_VISE=" + (clancyViseOn ? "1" : "0") + ").");
                 }
 
                 // 4) Menyoo DX12 v3.4.5 Overlay

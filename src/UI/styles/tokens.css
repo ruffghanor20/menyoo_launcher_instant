@@ -1,0 +1,165 @@
+/* ==========================================================================
+   VICE NEON 2.0 — Design System Tokens & Themes
+   Zero external CDN dependencies · High contrast · Accessibility first
+   ========================================================================== */
+
+:root {
+  /* Core Palette (Vice Neon default) */
+  --bg-main: #080B14;
+  --bg-sidebar: #0C101C;
+  --bg-surface: #141927;
+  --bg-elevated: #1C2333;
+  --bg-input: #0E1320;
+  --bg-terminal: #060911;
+  --border-subtle: #292F40;
+  --border-strong: #394158;
+
+  /* Brand & Accent */
+  --accent: #FF368F;
+  --accent-secondary: #00D9F5;
+  --accent-rgb: 255, 54, 143;
+  --accent2-rgb: 0, 217, 245;
+
+  /* Typography */
+  --text-primary: #F5F5FA;
+  --text-secondary: #969EB3;
+  --text-muted: #6C748B;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+
+  /* Semantic States */
+  --ok: #36D99A;
+  --ok-bg: rgba(54, 217, 154, 0.12);
+  --warn: #FFB547;
+  --warn-bg: rgba(255, 181, 71, 0.13);
+  --err: #FF536B;
+  --err-bg: rgba(255, 83, 107, 0.13);
+  --info: #00D9F5;
+  --info-bg: rgba(0, 217, 245, 0.12);
+
+  /* Geometry & Motion */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --dur-fast: 140ms;
+  --dur-med: 200ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Density & Effects */
+  --space-page: 22px;
+  --space-card: 18px;
+  --space-gap: 14px;
+  --glass-blur: 10px;
+  --glow-opacity: 0.22;
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-cta: 0 8px 24px rgba(var(--accent-rgb), 0.30);
+
+  /* Layout Metrics */
+  --topbar-h: 50px;
+  --sidebar-w: 236px;
+  --sidebar-w-collapsed: 66px;
+  --actionbar-h: 62px;
+}
+
+/* ==========================================================================
+   Theme Presets (7 Built-in Modes + Custom Accent override via JS)
+   ========================================================================== */
+[data-theme="vice-neon"] {
+  --bg-main: #080B14;
+  --bg-sidebar: #0C101C;
+  --bg-surface: #141927;
+  --bg-elevated: #1C2333;
+  --border-subtle: #292F40;
+  --accent: #FF368F;
+  --accent-secondary: #00D9F5;
+}
+
+[data-theme="carbon-black"] {
+  --bg-main: #090A0D;
+  --bg-sidebar: #0E1015;
+  --bg-surface: #151820;
+  --bg-elevated: #1E222D;
+  --border-subtle: #2B303E;
+  --accent: #F5A623;
+  --accent-secondary: #E2E8F0;
+}
+
+[data-theme="midnight-blue"] {
+  --bg-main: #070C18;
+  --bg-sidebar: #0B1222;
+  --bg-surface: #121B30;
+  --bg-elevated: #192540;
+  --border-subtle: #263556;
+  --accent: #4F8CFF;
+  --accent-secondary: #38BDF8;
+}
+
+[data-theme="emerald"] {
+  --bg-main: #071112;
+  --bg-sidebar: #0B1719;
+  --bg-surface: #112125;
+  --bg-elevated: #172D32;
+  --border-subtle: #234047;
+  --accent: #10B981;
+  --accent-secondary: #00D9F5;
+}
+
+[data-theme="arctic-cyan"] {
+  --bg-main: #071018;
+  --bg-sidebar: #0B1621;
+  --bg-surface: #111F2E;
+  --bg-elevated: #182A3E;
+  --border-subtle: #253D56;
+  --accent: #00D9F5;
+  --accent-secondary: #818CF8;
+}
+
+[data-theme="sunset-orange"] {
+  --bg-main: #110B0E;
+  --bg-sidebar: #170F13;
+  --bg-surface: #21161C;
+  --bg-elevated: #2C1E26;
+  --border-subtle: #422D38;
+  --accent: #FF6B35;
+  --accent-secondary: #FFB547;
+}
+
+/* Density */
+[data-density="compact"] {
+  --space-page: 14px;
+  --space-card: 13px;
+  --space-gap: 10px;
+}
+
+/* Effect Intensity */
+[data-effects="low"] {
+  --glass-blur: 0px;
+  --glow-opacity: 0.08;
+  --shadow-card: 0 2px 8px rgba(0, 0, 0, 0.22);
+  --shadow-cta: 0 4px 12px rgba(0, 0, 0, 0.26);
+}
+
+[data-effects="high"] {
+  --glass-blur: 14px;
+  --glow-opacity: 0.30;
+}
+
+/* Low-Power Mode & Reduced Motion & Game-Running Suspension */
+[data-low-power="true"],
+[data-game-suspended="true"],
+[data-animations="false"] {
+  --glass-blur: 0px;
+  --glow-opacity: 0;
+  --dur-fast: 0ms;
+  --dur-med: 0ms;
+  --shadow-card: none;
+  --shadow-cta: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-med: 0ms;
+  }
+}
